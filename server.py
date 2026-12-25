@@ -17,11 +17,25 @@ class SpaHandler(http.server.SimpleHTTPRequestHandler):
         self.send_header("Expires", "0")
         super().end_headers()
 
-    def do_GET(self):
-        path = self.path.split("?", 1)[0].lstrip("/")
-        full_path = os.path.join(WEB_DIR, path)
-        if path and not os.path.exists(full_path):
+    def _rewrite_path(self):
+        clean = self.path.split("?", 1)[0].rstrip("/")
+        if clean == "/download":
+            self.path = "/download.html"
+            return
+        if clean == "/privacy":
+            self.path = "/privacy.html"
+            return
+        rel = clean.lstrip("/")
+        full_path = os.path.join(WEB_DIR, rel)
+        if rel and not os.path.exists(full_path):
             self.path = "/index.html"
+
+    def do_HEAD(self):
+        self._rewrite_path()
+        return super().do_HEAD()
+
+    def do_GET(self):
+        self._rewrite_path()
         return super().do_GET()
 
 
