@@ -16,7 +16,7 @@ plugins {
 
 android {
     namespace = "com.medicare.app.medicare"
-    compileSdk = flutter.compileSdkVersion
+    compileSdk = 37
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
@@ -27,7 +27,7 @@ android {
 
     defaultConfig {
         applicationId = "com.medicare.app.medicare"
-        minSdk = 23
+        minSdk = flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
