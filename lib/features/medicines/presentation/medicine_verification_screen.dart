@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import '../../../app/theme/app_theme.dart';
 import '../domain/scanned_medicine_data.dart';
+import 'ocr_debug_screen.dart';
 
 class MedicineVerificationScreen extends StatefulWidget {
   final ScannedMedicineData scanData;
@@ -97,6 +98,19 @@ class _MedicineVerificationScreenState
     return Scaffold(
       appBar: AppBar(
         title: const Text('MEDICINE INFORMATION'),
+        actions: [
+          IconButton(
+            tooltip: 'OCR Debug Info',
+            icon: const Icon(Icons.bug_report_outlined),
+            onPressed: () {
+              Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => OcrDebugScreen(scanData: d),
+                ),
+              );
+            },
+          ),
+        ],
       ),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(20),
@@ -152,9 +166,34 @@ class _MedicineVerificationScreenState
                         color: AppTheme.warningAmber.withValues(alpha: 0.12),
                         borderRadius: BorderRadius.circular(12),
                       ),
-                      child: const Text(
-                        'Medicine name not clearly detected. Please scan again or enter manually.',
-                        style: TextStyle(fontWeight: FontWeight.w600),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            d.hasReadableText
+                                ? 'OCR read text from the package. Please tap the medicine name below or edit it manually:'
+                                : 'No readable text was found in this photo. Please retake in better lighting or enter the medicine name manually.',
+                            style: const TextStyle(fontWeight: FontWeight.w600),
+                          ),
+                          if (d.allReadableLines.isNotEmpty) ...[
+                            const SizedBox(height: 10),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              children: d.allReadableLines.take(12).map((line) {
+                                return ActionChip(
+                                  label: Text(line),
+                                  onPressed: () {
+                                    setState(() {
+                                      _brandCtrl.text = line;
+                                      _editMode = true;
+                                    });
+                                  },
+                                );
+                              }).toList(),
+                            ),
+                          ],
+                        ],
                       ),
                     ),
                     const SizedBox(height: 14),

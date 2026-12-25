@@ -1,5 +1,29 @@
 import 'dart:typed_data';
 
+class OcrTextBlockInfo {
+  final String text;
+  final String passLabel; // 'Pass 1' or 'Pass 2'
+  final double left;
+  final double top;
+  final double width;
+  final double height;
+  final double angle;
+  final bool isLikelyBrand;
+  final String? note;
+
+  const OcrTextBlockInfo({
+    required this.text,
+    required this.passLabel,
+    this.left = 0,
+    this.top = 0,
+    this.width = 0,
+    this.height = 0,
+    this.angle = 0,
+    this.isLikelyBrand = false,
+    this.note,
+  });
+}
+
 class ScannedMedicineData {
   final String? brandName;
   final List<String> possibleBrandNames;
@@ -14,6 +38,11 @@ class ScannedMedicineData {
   final String otherVisibleText;
   final String rawOcrText;
   final Uint8List? imageBytes;
+  final Uint8List? enhancedImageBytes;
+  final List<OcrTextBlockInfo> detectedBlocks;
+  final List<String> allReadableLines;
+  final double brandConfidence;
+  final String extractionReason;
   final bool isUserVerified;
   final Set<String> uncertainFields;
 
@@ -31,13 +60,21 @@ class ScannedMedicineData {
     this.otherVisibleText = '',
     this.rawOcrText = '',
     this.imageBytes,
+    this.enhancedImageBytes,
+    this.detectedBlocks = const [],
+    this.allReadableLines = const [],
+    this.brandConfidence = 0.0,
+    this.extractionReason = '',
     this.isUserVerified = false,
     this.uncertainFields = const {},
   });
 
+  bool get hasReadableText =>
+      rawOcrText.trim().isNotEmpty || allReadableLines.isNotEmpty;
+
   bool get hasConfidentBrandName =>
       brandName != null &&
-      brandName!.trim().length >= 3 &&
+      brandName!.trim().length >= 2 &&
       !uncertainFields.contains('brandName');
 
   ScannedMedicineData copyWith({
@@ -54,6 +91,11 @@ class ScannedMedicineData {
     String? otherVisibleText,
     String? rawOcrText,
     Uint8List? imageBytes,
+    Uint8List? enhancedImageBytes,
+    List<OcrTextBlockInfo>? detectedBlocks,
+    List<String>? allReadableLines,
+    double? brandConfidence,
+    String? extractionReason,
     bool? isUserVerified,
     Set<String>? uncertainFields,
   }) {
@@ -71,6 +113,11 @@ class ScannedMedicineData {
       otherVisibleText: otherVisibleText ?? this.otherVisibleText,
       rawOcrText: rawOcrText ?? this.rawOcrText,
       imageBytes: imageBytes ?? this.imageBytes,
+      enhancedImageBytes: enhancedImageBytes ?? this.enhancedImageBytes,
+      detectedBlocks: detectedBlocks ?? this.detectedBlocks,
+      allReadableLines: allReadableLines ?? this.allReadableLines,
+      brandConfidence: brandConfidence ?? this.brandConfidence,
+      extractionReason: extractionReason ?? this.extractionReason,
       isUserVerified: isUserVerified ?? this.isUserVerified,
       uncertainFields: uncertainFields ?? this.uncertainFields,
     );

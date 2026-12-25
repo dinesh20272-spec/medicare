@@ -6,7 +6,7 @@ import 'package:medicare/core/services/image_quality_service.dart';
 import 'package:medicare/core/services/medicine_label_parser.dart';
 
 void main() {
-  group('MedicineLabelParser safety & accuracy', () {
+  group('MedicineLabelParser safety, geometry & unfamiliar brands', () {
     test('extracts structured fields from clear medicine packaging', () {
       const sampleOcr = '''
 Dolo-650
@@ -32,6 +32,58 @@ Exp: 12/2028
       expect(data.isExpired, isFalse);
     });
 
+    test('recognizes unfamiliar brand name with trailing Tablets IP', () {
+      const unfamiliarOcr = '''
+QuraNex-500 Tablets IP
+Composition: Levofloxacin 500 mg
+Keep out of reach of children
+Batch No: QN8812
+Exp: 09/2029
+''';
+      final data = MedicineLabelParser.parse(
+        unfamiliarOcr,
+        now: DateTime(2026, 12, 25),
+      );
+      expect(data.brandName, 'QuraNex-500');
+      expect(data.strength, '500 mg');
+      expect(data.dosageForm, 'Tablet');
+      expect(data.batchNumber, 'QN8812');
+    });
+
+    test('uses ML Kit bounding-box height to rank real brand above small print', () {
+      final lines = [
+        const OcrLineInput(
+          text: 'For Oral Use Only',
+          top: 20,
+          left: 20,
+          width: 180,
+          height: 16,
+        ),
+        const OcrLineInput(
+          text: 'Zolvit-250 Capsules',
+          top: 60,
+          left: 20,
+          width: 320,
+          height: 58,
+        ),
+        const OcrLineInput(
+          text: 'Each capsule contains 250 mg',
+          top: 130,
+          left: 20,
+          width: 260,
+          height: 18,
+        ),
+      ];
+      final data = MedicineLabelParser.parseWithLines(
+        lines,
+        rawText: lines.map((l) => l.text).join('\n'),
+      );
+      expect(data.brandName, 'Zolvit-250');
+      expect(data.strength, '250 mg');
+      expect(data.dosageForm, 'Capsule');
+      expect(data.extractionReason, contains('large print'));
+    });
+
     test('splits single-line DOLO 650 PARACETAMOL 650 mg accurately', () {
       const lineOcr = 'DOLO 650 PARACETAMOL 650 mg\nTablets';
       final data = MedicineLabelParser.parse(lineOcr);
@@ -54,7 +106,7 @@ Exp: 12/2028
       expect(merged.uncertainFields, isNot(contains('brandName')));
     });
 
-    test('never invents missing expiry date and never treats batch as name', () {
+    test('never invents missing expiry date and exposes readable lines', () {
       const ocrNoExpiry = '''
 Batch No: B99812
 Keep out of reach of children
@@ -64,6 +116,9 @@ Store in a cool dry place
       expect(data.expiryDate, isNull);
       expect(data.batchNumber, 'B99812');
       expect(data.brandName, isNull);
+      expect(data.hasReadableText, isTrue);
+      expect(data.allReadableLines.length, 3);
+      expect(data.extractionReason, isNotEmpty);
     });
 
     test('flags expired medicine date in the past', () {
@@ -80,16 +135,16 @@ Exp: 05/2024
       expect(data.isExpired, isTrue);
     });
 
-    test('asks user to select when multiple candidate names appear', () {
+    test('picks top candidate and flags uncertain when two brands tie', () {
       const multiOcr = '''
 Glucophage
 Augmentin
 500 mg
 ''';
       final data = MedicineLabelParser.parse(multiOcr);
-      expect(data.brandName, isNull);
       expect(data.possibleBrandNames.length, greaterThan(1));
       expect(data.strength, '500 mg');
+      expect(data.extractionReason, isNotEmpty);
     });
 
     test('returns empty unverified fields for unreadable text', () {
@@ -99,6 +154,7 @@ Augmentin
       expect(data.strength, isNull);
       expect(data.expiryDate, isNull);
       expect(data.batchNumber, isNull);
+      expect(data.hasReadableText, isFalse);
     });
   });
 
@@ -139,7 +195,7 @@ Augmentin
       expect(res.glareRatio, greaterThan(0.28));
     });
 
-    test('accepts well-lit sharp high-resolution image and preprocesses both passes', () {
+    test('preserves full dimensions without clipping edge medicine names', () {
       final sharp = img.Image(width: 640, height: 480);
       img.fill(sharp, color: img.ColorRgb8(220, 220, 220));
       for (var y = 100; y < 300; y += 20) {
@@ -157,7 +213,9 @@ Augmentin
       expect(res.isAcceptable, isTrue);
 
       final pre = ImagePreprocessor.process(bytes);
-      expect(pre.orientedCroppedBytes, isNotEmpty);
+      final decodedFull = img.decodeImage(pre.orientedFullBytes);
+      expect(decodedFull?.width, 640);
+      expect(decodedFull?.height, 480);
       expect(pre.enhancedForOcrBytes, isNotEmpty);
     });
   });

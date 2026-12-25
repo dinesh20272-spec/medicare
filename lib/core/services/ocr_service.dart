@@ -42,10 +42,36 @@ class OcrService {
     try {
       String pass1Text = '';
       String pass2Text = '';
+      List<OcrLineInput> pass1Lines = const [];
+      List<OcrLineInput> pass2Lines = const [];
+      final detectedBlocks = <OcrTextBlockInfo>[];
 
       if (kIsWeb) {
-        pass1Text = (await runWebOcr(preprocessed.orientedCroppedBytes)).trim();
+        pass1Text = (await runWebOcr(preprocessed.orientedFullBytes)).trim();
         pass2Text = (await runWebOcr(preprocessed.enhancedForOcrBytes)).trim();
+        pass1Lines = pass1Text
+            .split(RegExp(r'\r?\n'))
+            .map((l) => l.trim())
+            .where((l) => l.isNotEmpty)
+            .map((l) => OcrLineInput(text: l))
+            .toList();
+        pass2Lines = pass2Text
+            .split(RegExp(r'\r?\n'))
+            .map((l) => l.trim())
+            .where((l) => l.isNotEmpty)
+            .map((l) => OcrLineInput(text: l))
+            .toList();
+
+        for (final l in pass1Lines) {
+          detectedBlocks.add(
+            OcrTextBlockInfo(text: l.text, passLabel: 'Pass 1 (Web)'),
+          );
+        }
+        for (final l in pass2Lines) {
+          detectedBlocks.add(
+            OcrTextBlockInfo(text: l.text, passLabel: 'Pass 2 (Enhanced)'),
+          );
+        }
       } else {
         final recognizer = TextRecognizer(script: TextRecognitionScript.latin);
         File? temp1;
@@ -54,16 +80,18 @@ class OcrService {
           final ts = DateTime.now().microsecondsSinceEpoch;
           temp1 = File('${Directory.systemTemp.path}/medicare_p1_$ts.png');
           temp2 = File('${Directory.systemTemp.path}/medicare_p2_$ts.png');
-          await temp1.writeAsBytes(preprocessed.orientedCroppedBytes);
+          await temp1.writeAsBytes(preprocessed.orientedFullBytes);
           await temp2.writeAsBytes(preprocessed.enhancedForOcrBytes);
 
           final res1 =
               await recognizer.processImage(InputImage.fromFilePath(temp1.path));
           pass1Text = res1.text.trim();
+          pass1Lines = _extractMlKitLines(res1, 'Pass 1', detectedBlocks);
 
           final res2 =
               await recognizer.processImage(InputImage.fromFilePath(temp2.path));
           pass2Text = res2.text.trim();
+          pass2Lines = _extractMlKitLines(res2, 'Pass 2', detectedBlocks);
         } finally {
           await recognizer.close();
           await _deleteTempFile(temp1?.path);
@@ -72,10 +100,14 @@ class OcrService {
         }
       }
 
-      final merged = MedicineLabelParser.mergePasses(
-        pass1Text,
-        pass2Text,
-        imageBytes: preprocessed.orientedCroppedBytes,
+      final merged = MedicineLabelParser.mergePassResults(
+        pass1Text: pass1Text,
+        pass1Lines: pass1Lines,
+        pass2Text: pass2Text,
+        pass2Lines: pass2Lines,
+        imageBytes: preprocessed.orientedFullBytes,
+        enhancedImageBytes: preprocessed.enhancedForOcrBytes,
+        detectedBlocks: detectedBlocks,
       );
       return OcrAnalysisResult(
         quality: quality,
@@ -89,6 +121,40 @@ class OcrService {
             'Text recognition could not complete ($e). You can retake or enter the medicine details manually.',
       );
     }
+  }
+
+  List<OcrLineInput> _extractMlKitLines(
+    RecognizedText recognized,
+    String passLabel,
+    List<OcrTextBlockInfo> blockCollector,
+  ) {
+    final result = <OcrLineInput>[];
+    for (final block in recognized.blocks) {
+      for (final line in block.lines) {
+        final text = line.text.trim();
+        if (text.isEmpty) continue;
+        final rect = line.boundingBox;
+        final angle = line.angle ?? 0.0;
+        result.add(OcrLineInput(
+          text: text,
+          left: rect.left,
+          top: rect.top,
+          width: rect.width,
+          height: rect.height,
+          angle: angle,
+        ));
+        blockCollector.add(OcrTextBlockInfo(
+          text: text,
+          passLabel: passLabel,
+          left: rect.left,
+          top: rect.top,
+          width: rect.width,
+          height: rect.height,
+          angle: angle,
+        ));
+      }
+    }
+    return result;
   }
 
   Future<void> _deleteTempFile(String? path) async {

@@ -1,6 +1,38 @@
 import 'dart:typed_data';
 import '../../features/medicines/domain/scanned_medicine_data.dart';
 
+class OcrLineInput {
+  final String text;
+  final double left;
+  final double top;
+  final double width;
+  final double height;
+  final double angle;
+
+  const OcrLineInput({
+    required this.text,
+    this.left = 0,
+    this.top = 0,
+    this.width = 0,
+    this.height = 0,
+    this.angle = 0,
+  });
+}
+
+class _ScoredCandidate {
+  final String cleanedText;
+  final String originalLine;
+  final double score;
+  final String reason;
+
+  const _ScoredCandidate({
+    required this.cleanedText,
+    required this.originalLine,
+    required this.score,
+    required this.reason,
+  });
+}
+
 class MedicineLabelParser {
   MedicineLabelParser._();
 
@@ -10,6 +42,7 @@ class MedicineLabelParser {
     'Ibuprofen',
     'Metformin',
     'Amoxicillin',
+    'Clavulanate',
     'Azithromycin',
     'Omeprazole',
     'Pantoprazole',
@@ -39,9 +72,30 @@ class MedicineLabelParser {
     'Folic Acid',
   ];
 
+  // Lines that are purely boilerplate/storage/warning/legal metadata and should
+  // NOT be selected as a medicine brand name.
+  static final RegExp _boilerplateLineRegex = RegExp(
+    r'^(?:batch|b\.?\s*no|lot|exp(?:iry)?|mfg|mfd|mrp|rs\.?|price|keep\s+out|store\s+in|cool|dry|protect\s+from|warning|caution|schedule\s+[a-z0-9]+|prescription|to\s+be\s+sold|registered|regd\.?\s*off|lic\.?\s*no|mfg\.?\s*lic|fssai|marketed\s+by|manufactured\s+by|mfd\.?\s*by|composition|dosage\s*:|directions|not\s+for\s+sale|for\s+external|incl\.?\s*of\s*all\s*taxes|per\s+\d+\s*(?:tabs?|caps?|strip))',
+    caseSensitive: false,
+  );
+
+  // Suffix tokens that commonly appear right next to a brand name on strips
+  // (e.g. "Dolo 650 Tablets", "Azithral 500 mg Tablet IP"). We strip them ONLY
+  // from the brand candidate string instead of throwing away the whole line.
+  static final RegExp _trailingDosageOrStdRegex = RegExp(
+    r'\s+\b(?:tablets?|tabs?|capsules?|caps?|syrup|suspension|injection|inj\.?|ointment|cream|gel|drops|inhaler|solution|powder|spray|ip|bp|usp|ph\.?\s*eur\.?|film[- ]coated|extended[- ]release|sustained[- ]release|sr|er|xr|cr|mr|dr)\b\.?$',
+    caseSensitive: false,
+  );
+
+  static final RegExp _pureDosageFormRegex = RegExp(
+    r'^(?:tablets?|tabs?|capsules?|caps?|syrup|suspension|injection|ointment|cream|gel|drops|inhaler|solution|powder|spray|ip|bp|usp|rx)$',
+    caseSensitive: false,
+  );
+
   static ScannedMedicineData parse(
     String rawText, {
     Uint8List? imageBytes,
+    Uint8List? enhancedImageBytes,
     DateTime? now,
   }) {
     final trimmed = rawText.trim();
@@ -49,6 +103,8 @@ class MedicineLabelParser {
       return ScannedMedicineData(
         rawOcrText: '',
         imageBytes: imageBytes,
+        enhancedImageBytes: enhancedImageBytes,
+        extractionReason: 'OCR returned no readable text.',
       );
     }
 
@@ -56,7 +112,39 @@ class MedicineLabelParser {
         .split(RegExp(r'\r?\n'))
         .map((l) => l.trim())
         .where((l) => l.isNotEmpty)
+        .map((l) => OcrLineInput(text: l))
         .toList();
+
+    return parseWithLines(
+      lines,
+      rawText: trimmed,
+      imageBytes: imageBytes,
+      enhancedImageBytes: enhancedImageBytes,
+      now: now,
+    );
+  }
+
+  static ScannedMedicineData parseWithLines(
+    List<OcrLineInput> lineInputs, {
+    required String rawText,
+    Uint8List? imageBytes,
+    Uint8List? enhancedImageBytes,
+    DateTime? now,
+  }) {
+    final trimmed = rawText.trim();
+    final nonEmptyInputs =
+        lineInputs.where((l) => l.text.trim().isNotEmpty).toList();
+    if (trimmed.isEmpty && nonEmptyInputs.isEmpty) {
+      return ScannedMedicineData(
+        rawOcrText: '',
+        imageBytes: imageBytes,
+        enhancedImageBytes: enhancedImageBytes,
+        extractionReason: 'OCR returned no readable text.',
+      );
+    }
+
+    final lines = nonEmptyInputs.map((l) => l.text.trim()).toList();
+    final fullText = trimmed.isNotEmpty ? trimmed : lines.join('\n');
 
     final batchNumber = _extractBatch(lines);
     final expiryDate = _extractDateField(
@@ -70,13 +158,13 @@ class MedicineLabelParser {
           caseSensitive: false),
     );
     final isExpired = _checkIfExpired(expiryDate, now ?? DateTime.now());
-    final strength = _extractStrength(trimmed);
-    final dosageForm = _extractDosageForm(trimmed);
+    final strength = _extractStrength(fullText);
+    final dosageForm = _extractDosageForm(fullText);
     final manufacturer = _extractManufacturer(lines);
-    final genericName = _extractGenericName(lines, trimmed);
+    final genericName = _extractGenericName(lines, fullText);
 
-    final candidateNames = _extractBrandCandidates(
-      lines,
+    final scored = _scoreBrandCandidates(
+      nonEmptyInputs,
       batchNumber: batchNumber,
       expiryDate: expiryDate,
       mfgDate: mfgDate,
@@ -85,11 +173,40 @@ class MedicineLabelParser {
       strength: strength,
     );
 
-    final brandName = candidateNames.length == 1 ? candidateNames.first : null;
+    final candidateNames = scored.map((c) => c.cleanedText).toList();
+    String? brandName;
+    double brandConfidence = 0.0;
+    final uncertain = <String>{};
+    String reason;
+
+    if (scored.isEmpty) {
+      reason =
+          'OCR read ${lines.length} line(s), but all lines looked like metadata, warnings, dates, or batch codes. Please select the medicine name from the detected text below or enter it manually.';
+      uncertain.add('brandName');
+    } else if (scored.length == 1) {
+      brandName = scored.first.cleanedText;
+      brandConfidence = (scored.first.score / 100).clamp(0.45, 0.92);
+      reason = 'Single brand candidate selected (${scored.first.reason}).';
+    } else {
+      final top = scored.first;
+      final second = scored[1];
+      final gap = top.score - second.score;
+      brandName = top.cleanedText;
+      if (gap >= 16) {
+        brandConfidence = (0.65 + (gap / 100)).clamp(0.65, 0.94);
+        reason =
+            'Top candidate "${top.cleanedText}" outranked alternatives by ${gap.toStringAsFixed(0)} pts (${top.reason}).';
+      } else {
+        brandConfidence = 0.45;
+        uncertain.add('brandName');
+        reason =
+            'Multiple close candidates found ("${top.cleanedText}" vs "${second.cleanedText}"). Marked uncertain for user selection.';
+      }
+    }
 
     return ScannedMedicineData(
       brandName: brandName,
-      possibleBrandNames: candidateNames,
+      possibleBrandNames: candidateNames.take(8).toList(),
       genericName: genericName,
       strength: strength,
       dosageForm: dosageForm,
@@ -98,26 +215,96 @@ class MedicineLabelParser {
       isExpired: isExpired,
       batchNumber: batchNumber,
       mfgDate: mfgDate,
-      otherVisibleText: trimmed,
-      rawOcrText: trimmed,
+      otherVisibleText: fullText,
+      rawOcrText: fullText,
       imageBytes: imageBytes,
+      enhancedImageBytes: enhancedImageBytes,
+      allReadableLines: lines,
+      brandConfidence: brandConfidence,
+      extractionReason: reason,
+      uncertainFields: uncertain,
     );
   }
 
-  /// Compares two OCR passes (Pass 1: original-cropped, Pass 2: enhanced)
-  /// and marks fields that disagree or appear in only one pass as uncertain.
   static ScannedMedicineData mergePasses(
     String pass1Text,
     String pass2Text, {
     Uint8List? imageBytes,
+    Uint8List? enhancedImageBytes,
     DateTime? now,
   }) {
-    final p1 = parse(pass1Text, imageBytes: imageBytes, now: now);
-    final p2 = parse(pass2Text, imageBytes: imageBytes, now: now);
+    final p1Lines = pass1Text
+        .split(RegExp(r'\r?\n'))
+        .map((l) => l.trim())
+        .where((l) => l.isNotEmpty)
+        .map((l) => OcrLineInput(text: l))
+        .toList();
+    final p2Lines = pass2Text
+        .split(RegExp(r'\r?\n'))
+        .map((l) => l.trim())
+        .where((l) => l.isNotEmpty)
+        .map((l) => OcrLineInput(text: l))
+        .toList();
 
-    if (pass2Text.trim().isEmpty) return p1;
-    if (pass1Text.trim().isEmpty) {
-      return p2.copyWith(uncertainFields: {'brandName'});
+    return mergePassResults(
+      pass1Text: pass1Text,
+      pass1Lines: p1Lines,
+      pass2Text: pass2Text,
+      pass2Lines: p2Lines,
+      imageBytes: imageBytes,
+      enhancedImageBytes: enhancedImageBytes,
+      now: now,
+    );
+  }
+
+  static ScannedMedicineData mergePassResults({
+    required String pass1Text,
+    required List<OcrLineInput> pass1Lines,
+    required String pass2Text,
+    required List<OcrLineInput> pass2Lines,
+    Uint8List? imageBytes,
+    Uint8List? enhancedImageBytes,
+    List<OcrTextBlockInfo> detectedBlocks = const [],
+    DateTime? now,
+  }) {
+    final p1 = parseWithLines(
+      pass1Lines,
+      rawText: pass1Text,
+      imageBytes: imageBytes,
+      enhancedImageBytes: enhancedImageBytes,
+      now: now,
+    );
+    final p2 = parseWithLines(
+      pass2Lines,
+      rawText: pass2Text,
+      imageBytes: imageBytes,
+      enhancedImageBytes: enhancedImageBytes,
+      now: now,
+    );
+
+    final readableSet = <String>{};
+    for (final l in [...p1.allReadableLines, ...p2.allReadableLines]) {
+      final t = l.trim();
+      if (t.isNotEmpty) readableSet.add(t);
+    }
+
+    if (pass2Text.trim().isEmpty && pass2Lines.isEmpty) {
+      return p1.copyWith(
+        detectedBlocks: detectedBlocks,
+        allReadableLines: readableSet.toList(),
+        enhancedImageBytes: enhancedImageBytes,
+      );
+    }
+    if (pass1Text.trim().isEmpty && pass1Lines.isEmpty) {
+      final u = Set<String>.from(p2.uncertainFields)..add('brandName');
+      return p2.copyWith(
+        detectedBlocks: detectedBlocks,
+        allReadableLines: readableSet.toList(),
+        enhancedImageBytes: enhancedImageBytes,
+        uncertainFields: u,
+        extractionReason:
+            'Only enhanced Pass 2 found text. ${p2.extractionReason}',
+      );
     }
 
     final uncertain = <String>{};
@@ -136,7 +323,7 @@ class MedicineLabelParser {
     }
 
     final mergedCandidates = <String>[];
-    // Prioritize candidates appearing in both passes
+    // Prioritize candidates agreed upon by both OCR passes
     for (final c in p1.possibleBrandNames) {
       if (p2.possibleBrandNames
           .any((c2) => c2.toLowerCase() == c.toLowerCase())) {
@@ -149,8 +336,32 @@ class MedicineLabelParser {
       }
     }
 
-    final brand = pick(p1.brandName, p2.brandName, 'brandName') ??
-        (mergedCandidates.length == 1 ? mergedCandidates.first : null);
+    String? brand;
+    double brandConfidence;
+    String reason;
+
+    if (p1.brandName != null &&
+        p2.brandName != null &&
+        p1.brandName!.toLowerCase() == p2.brandName!.toLowerCase()) {
+      brand = p1.brandName;
+      brandConfidence = ((p1.brandConfidence + p2.brandConfidence) / 2 + 0.1)
+          .clamp(0.55, 0.96);
+      reason =
+          'Both OCR passes agreed on "$brand". (${p1.extractionReason})';
+    } else if (mergedCandidates.isNotEmpty) {
+      brand = p1.brandName ?? p2.brandName ?? mergedCandidates.first;
+      brandConfidence = 0.5;
+      uncertain.add('brandName');
+      reason =
+          'OCR passes differed ("${p1.brandName ?? 'none'}" vs "${p2.brandName ?? 'none'}"). Selected "$brand" as top candidate for verification.';
+    } else {
+      brand = null;
+      brandConfidence = 0.0;
+      uncertain.add('brandName');
+      reason =
+          'OCR read ${readableSet.length} line(s), but none matched a clear brand pattern. Please tap the right line from the detected text below.';
+    }
+
     final generic = pick(p1.genericName, p2.genericName, 'genericName');
     final strength = pick(p1.strength, p2.strength, 'strength');
     final form = pick(p1.dosageForm, p2.dosageForm, 'dosageForm');
@@ -162,9 +373,28 @@ class MedicineLabelParser {
         ? pass1Text.trim()
         : '--- Pass 1 (Original) ---\n${pass1Text.trim()}\n\n--- Pass 2 (Enhanced) ---\n${pass2Text.trim()}';
 
+    // Annotate detected blocks that match the extracted brand candidate
+    final annotatedBlocks = detectedBlocks.map((b) {
+      final matchesBrand = brand != null &&
+          b.text.toLowerCase().contains(brand.toLowerCase());
+      return matchesBrand
+          ? OcrTextBlockInfo(
+              text: b.text,
+              passLabel: b.passLabel,
+              left: b.left,
+              top: b.top,
+              width: b.width,
+              height: b.height,
+              angle: b.angle,
+              isLikelyBrand: true,
+              note: 'Matches extracted brand candidate',
+            )
+          : b;
+    }).toList();
+
     return ScannedMedicineData(
       brandName: brand,
-      possibleBrandNames: mergedCandidates.take(6).toList(),
+      possibleBrandNames: mergedCandidates.take(8).toList(),
       genericName: generic,
       strength: strength,
       dosageForm: form,
@@ -176,6 +406,11 @@ class MedicineLabelParser {
       otherVisibleText: combinedRaw,
       rawOcrText: combinedRaw,
       imageBytes: imageBytes,
+      enhancedImageBytes: enhancedImageBytes,
+      detectedBlocks: annotatedBlocks,
+      allReadableLines: readableSet.toList(),
+      brandConfidence: brandConfidence,
+      extractionReason: reason,
       uncertainFields: uncertain,
     );
   }
@@ -325,8 +560,50 @@ class MedicineLabelParser {
     return null;
   }
 
-  static List<String> _extractBrandCandidates(
-    List<String> lines, {
+  static String _cleanBrandLine(
+    String raw, {
+    String? genericName,
+    String? strength,
+  }) {
+    var line = raw.trim();
+
+    // Strip leading "Rx" mark if attached
+    line = line.replaceFirst(RegExp(r'^Rx\s+', caseSensitive: false), '');
+
+    // Handle combined lines like "DOLO 650 PARACETAMOL 650 mg"
+    if (genericName != null && genericName.length >= 3) {
+      final genIdx = line.toLowerCase().indexOf(genericName.toLowerCase());
+      if (genIdx > 1) {
+        line = line.substring(0, genIdx).trim();
+      }
+    }
+
+    // Iteratively strip trailing dosage form / pharmacopeia tokens
+    for (var i = 0; i < 3; i++) {
+      final updated = line.replaceFirst(_trailingDosageOrStdRegex, '').trim();
+      if (updated == line) break;
+      line = updated;
+    }
+
+    // Strip trailing strength unit if preceded by brand name
+    if (strength != null) {
+      final lower = line.toLowerCase();
+      final strLower = strength.toLowerCase();
+      if (lower.endsWith(strLower)) {
+        final prefix = line.substring(0, line.length - strength.length).trim();
+        if (prefix.length >= 2) {
+          line = prefix;
+        }
+      }
+    }
+
+    // Strip trailing separators
+    line = line.replaceFirst(RegExp(r'[\-:,\|/]+$'), '').trim();
+    return line;
+  }
+
+  static List<_ScoredCandidate> _scoreBrandCandidates(
+    List<OcrLineInput> inputs, {
     String? batchNumber,
     String? expiryDate,
     String? mfgDate,
@@ -334,48 +611,110 @@ class MedicineLabelParser {
     String? genericName,
     String? strength,
   }) {
-    final noiseRegex = RegExp(
-      r'\b(batch|b\.?\s*no|lot|exp|expiry|mfg|mfd|mrp|rs\.?|price|keep\s+out|children|store\s+in|cool|dry|protect|moisture|warning|caution|schedule|prescription|physician|dosage|composition|contains|each|manufactured|marketed|india|ltd|pvt|tablets?|capsules?|syrup|suspension|injection|ointment|cream|gel|drops|inhaler|solution|powder|spray)\b',
-      caseSensitive: false,
-    );
-
-    final candidates = <String>[];
-    for (var line in lines) {
-      if (noiseRegex.hasMatch(line)) continue;
-      if (batchNumber != null && line.contains(batchNumber)) continue;
-      if (expiryDate != null && line.contains(expiryDate)) continue;
-      if (mfgDate != null && line.contains(mfgDate)) continue;
-      if (manufacturer != null && line == manufacturer) continue;
-
-      // Handle combined lines like "DOLO 650 PARACETAMOL 650 mg"
-      if (genericName != null) {
-        final genIdx =
-            line.toLowerCase().indexOf(genericName.toLowerCase());
-        if (genIdx > 0) {
-          line = line.substring(0, genIdx).trim();
-        } else if (line.toLowerCase() == genericName.toLowerCase()) {
-          continue;
-        }
-      }
-      if (strength != null) {
-        if (line.toLowerCase() == strength.toLowerCase()) continue;
-        if (line.toLowerCase().endsWith(strength.toLowerCase())) {
-          final withoutStrength =
-              line.substring(0, line.length - strength.length).trim();
-          if (withoutStrength.length >= 3) {
-            line = withoutStrength;
-          }
-        }
-      }
-
-      if (line.length < 3 || line.length > 55) continue;
-      if (RegExp(r'^[\d\W]+$').hasMatch(line)) continue;
-
-      if (!candidates.contains(line)) {
-        candidates.add(line);
-      }
-      if (candidates.length >= 6) break;
+    double maxHeight = 0;
+    double maxTop = 0;
+    for (final item in inputs) {
+      if (item.height > maxHeight) maxHeight = item.height;
+      if (item.top > maxTop) maxTop = item.top;
     }
-    return candidates;
+
+    final scored = <_ScoredCandidate>[];
+    final seen = <String>{};
+
+    for (var idx = 0; idx < inputs.length; idx++) {
+      final item = inputs[idx];
+      final rawLine = item.text.trim();
+      if (rawLine.isEmpty) continue;
+      if (_boilerplateLineRegex.hasMatch(rawLine)) continue;
+      if (_pureDosageFormRegex.hasMatch(rawLine)) continue;
+      if (RegExp(r'^[\d\W]+$').hasMatch(rawLine)) continue;
+      if (batchNumber != null && rawLine.contains(batchNumber)) continue;
+      if (expiryDate != null && rawLine.contains(expiryDate)) continue;
+      if (mfgDate != null && rawLine.contains(mfgDate)) continue;
+      if (manufacturer != null && rawLine == manufacturer) continue;
+      if (genericName != null &&
+          rawLine.toLowerCase() == genericName.toLowerCase()) {
+        continue;
+      }
+      if (strength != null && rawLine.toLowerCase() == strength.toLowerCase()) {
+        continue;
+      }
+      if (RegExp(r'\b(pvt\.?\s*ltd|private\s+limited|road|street|plot|pincode|www\.|\.com)\b',
+              caseSensitive: false)
+          .hasMatch(rawLine)) {
+        continue;
+      }
+
+      final cleaned = _cleanBrandLine(
+        rawLine,
+        genericName: genericName,
+        strength: strength,
+      );
+      if (cleaned.length < 2 || cleaned.length > 48) continue;
+      if (_pureDosageFormRegex.hasMatch(cleaned)) continue;
+      if (RegExp(r'^[\d\W]+$').hasMatch(cleaned)) continue;
+      if (!RegExp(r'[A-Za-z]').hasMatch(cleaned)) continue;
+
+      final key = cleaned.toLowerCase();
+      if (seen.contains(key)) continue;
+      seen.add(key);
+
+      double score = 30;
+      final reasons = <String>[];
+
+      // 1. Font height prominence (strongest visual signal from ML Kit)
+      if (maxHeight > 0 && item.height > 0) {
+        final ratio = (item.height / maxHeight).clamp(0.0, 1.0);
+        score += ratio * 35;
+        if (ratio >= 0.8) reasons.add('large print');
+      }
+
+      // 2. Vertical position (upper portion of label)
+      if (maxTop > 0 && item.top >= 0) {
+        final topRatio = 1.0 - (item.top / maxTop).clamp(0.0, 1.0);
+        score += topRatio * 12;
+      } else if (idx == 0) {
+        score += 18;
+        reasons.add('first line');
+      } else if (idx == 1) {
+        score += 10;
+      }
+
+      // 3. Concise brand-like word count (1-3 words)
+      final wordCount = cleaned.split(RegExp(r'\s+')).length;
+      if (wordCount <= 3) {
+        score += 10;
+        reasons.add('concise');
+      } else if (wordCount > 5) {
+        score -= 15;
+      }
+
+      // 4. Alphanumeric brand pattern (e.g. "Dolo 650", "Pan-40", "Azee 500")
+      if (RegExp(r'^[A-Za-z][A-Za-z0-9\-\s]{1,30}$').hasMatch(cleaned)) {
+        score += 8;
+      }
+
+      // 5. Line originally included strength right after the brand name
+      if (strength != null &&
+          rawLine.toLowerCase().contains(strength.toLowerCase())) {
+        score += 10;
+        reasons.add('near strength');
+      }
+
+      // 6. Penalize long sentence-like descriptions
+      if (cleaned.length > 32) {
+        score -= 12;
+      }
+
+      scored.add(_ScoredCandidate(
+        cleanedText: cleaned,
+        originalLine: rawLine,
+        score: score,
+        reason: reasons.isEmpty ? 'text line' : reasons.join(', '),
+      ));
+    }
+
+    scored.sort((a, b) => b.score.compareTo(a.score));
+    return scored;
   }
 }
