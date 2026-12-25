@@ -5,8 +5,11 @@ import '../../features/auth/presentation/auth_screen.dart';
 import '../../features/dashboard/presentation/dashboard_screen.dart';
 import '../../features/family_care/presentation/family_care_screen.dart';
 import '../../features/medicines/domain/medicine.dart';
+import '../../features/medicines/domain/scanned_medicine_data.dart';
 import '../../features/medicines/presentation/add_medicine_screen.dart';
 import '../../features/medicines/presentation/medicine_list_screen.dart';
+import '../../features/medicines/presentation/medicine_verification_screen.dart';
+import '../../features/medicines/presentation/scan_medicine_screen.dart';
 import '../../features/onboarding/presentation/onboarding_screen.dart';
 import '../../features/reminders/presentation/history_screen.dart';
 import '../../features/settings/presentation/settings_screen.dart';
@@ -54,6 +57,17 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/medicines/add',
         builder: (context, state) => const AddMedicineScreen(),
+      ),
+      GoRoute(
+        path: '/medicines/scan',
+        builder: (context, state) => const ScanMedicineScreen(),
+      ),
+      GoRoute(
+        path: '/medicines/verify',
+        builder: (context, state) {
+          final data = state.extra as ScannedMedicineData;
+          return MedicineVerificationScreen(scanData: data);
+        },
       ),
       GoRoute(
         path: '/medicines/edit',

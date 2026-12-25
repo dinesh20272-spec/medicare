@@ -1,15 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 import 'package:speech_to_text/speech_to_text.dart';
 import 'package:uuid/uuid.dart';
 import '../../../app/providers/app_providers.dart';
 import '../../../app/theme/app_theme.dart';
-import '../../../core/services/ocr_service.dart';
 import '../../../core/services/voice_service.dart';
 import '../domain/medicine.dart';
+import '../domain/scanned_medicine_data.dart';
 
 class AddMedicineScreen extends ConsumerStatefulWidget {
   final Medicine? existingMedicine;
@@ -38,10 +37,8 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
   List<int> _selectedDays = [1, 2, 3, 4, 5, 6, 7];
   bool _saving = false;
 
-  // OCR state
-  bool _scanning = false;
-  OcrScanResult? _ocrResult;
-  bool _ocrVerified = false;
+  // Verified scan state
+  ScannedMedicineData? _verifiedScan;
 
   // Voice state
   bool _listening = false;
@@ -92,24 +89,35 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
     super.dispose();
   }
 
-  Future<void> _runScan(ImageSource source) async {
+  Future<void> _openScanner() async {
+    final verified = await context.push<ScannedMedicineData>('/medicines/scan');
+    if (verified == null || !mounted) return;
     setState(() {
-      _scanning = true;
-      _ocrResult = null;
-      _ocrVerified = false;
-    });
-    final res =
-        await OcrService.instance.scanMedicineLabel(context, source: source);
-    if (!mounted) return;
-    setState(() {
-      _scanning = false;
-      _ocrResult = res;
+      _verifiedScan = verified;
       _entryMethod = 'camera';
-      if (res.candidateNames.isNotEmpty && _nameCtrl.text.trim().isEmpty) {
-        _nameCtrl.text = res.candidateNames.first;
+      _nameCtrl.text = verified.brandName ?? '';
+      if (verified.strength != null && verified.strength!.isNotEmpty) {
+        _strengthCtrl.text = verified.strength!;
       }
-      if (res.detectedStrength != null && _strengthCtrl.text.trim().isEmpty) {
-        _strengthCtrl.text = res.detectedStrength!;
+      final descParts = [
+        if (verified.genericName != null && verified.genericName!.isNotEmpty)
+          'Generic: ${verified.genericName}',
+        if (verified.dosageForm != null && verified.dosageForm!.isNotEmpty)
+          'Form: ${verified.dosageForm}',
+      ];
+      if (descParts.isNotEmpty) {
+        _descCtrl.text = descParts.join(' • ');
+      }
+      final noteParts = [
+        if (verified.manufacturer != null && verified.manufacturer!.isNotEmpty)
+          'Mfg: ${verified.manufacturer}',
+        if (verified.expiryDate != null && verified.expiryDate!.isNotEmpty)
+          'Exp: ${verified.expiryDate}',
+        if (verified.batchNumber != null && verified.batchNumber!.isNotEmpty)
+          'Batch: ${verified.batchNumber}',
+      ];
+      if (noteParts.isNotEmpty) {
+        _notesCtrl.text = noteParts.join(' | ');
       }
     });
   }
@@ -188,11 +196,11 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
       return;
     }
 
-    if (_entryMethod == 'camera' && !_ocrVerified) {
+    if (_entryMethod == 'camera' && !(_verifiedScan?.isUserVerified ?? false)) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text(
-            'Please check the verification box confirming you checked the medicine name and strength against the physical label.',
+            'Please scan and verify the medicine details before saving.',
           ),
         ),
       );
@@ -558,127 +566,34 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
               ),
               const SizedBox(height: 6),
               const Text(
-                'Capture the back or front of your medicine package. Always verify the detected name before saving.',
+                'Opens your laptop webcam or phone camera to capture and analyze the medicine packaging, followed by a mandatory verification step.',
               ),
-              const SizedBox(height: 12),
-              Wrap(
-                spacing: 10,
-                runSpacing: 10,
-                children: [
-                  FilledButton.icon(
-                    onPressed: _scanning
-                        ? null
-                        : () => _runScan(ImageSource.camera),
-                    icon: const Icon(Icons.camera_alt_rounded),
-                    label: const Text('Open Camera'),
-                  ),
-                  OutlinedButton.icon(
-                    onPressed: _scanning
-                        ? null
-                        : () => _runScan(ImageSource.gallery),
-                    icon: const Icon(Icons.photo_library_outlined),
-                    label: const Text('Choose Photo'),
-                  ),
-                ],
+              const SizedBox(height: 14),
+              FilledButton.icon(
+                onPressed: _openScanner,
+                icon: const Icon(Icons.document_scanner_rounded),
+                label: Text(_verifiedScan == null
+                    ? 'Open Medicine Scanner'
+                    : 'Scan Again'),
               ),
-              if (_scanning) ...[
-                const SizedBox(height: 16),
-                const Center(child: CircularProgressIndicator()),
-              ],
-              if (_ocrResult != null) ...[
-                const SizedBox(height: 14),
-                if (_ocrResult!.imageBytes != null) ...[
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(12),
-                    child: Image.memory(
-                      _ocrResult!.imageBytes!,
-                      height: 180,
-                      width: double.infinity,
-                      fit: BoxFit.cover,
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                ],
-                if (_ocrResult!.errorMessage != null)
-                  Text(
-                    _ocrResult!.errorMessage!,
-                    style: const TextStyle(color: AppTheme.warningAmber),
-                  ),
-                if (_ocrResult!.candidateNames.isNotEmpty) ...[
-                  const Text(
-                    'Tap a detected line to fill the Medicine Name:',
-                    style: TextStyle(fontWeight: FontWeight.w600),
-                  ),
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: _ocrResult!.candidateNames.map((name) {
-                      return ActionChip(
-                        label: Text(name),
-                        onPressed: () {
-                          setState(() {
-                            _nameCtrl.text = name;
-                            _entryMethod = 'camera';
-                          });
-                        },
-                      );
-                    }).toList(),
-                  ),
-                ],
-                if (_ocrResult!.detectedStrength != null) ...[
-                  const SizedBox(height: 8),
-                  ActionChip(
-                    avatar: const Icon(Icons.science_outlined, size: 18),
-                    label: Text(
-                        'Detected strength: ${_ocrResult!.detectedStrength!}'),
-                    onPressed: () {
-                      setState(() {
-                        _strengthCtrl.text = _ocrResult!.detectedStrength!;
-                      });
-                    },
-                  ),
-                ],
-                if (_ocrResult!.rawText.isNotEmpty) ...[
-                  const SizedBox(height: 12),
-                  ExpansionTile(
-                    title: const Text('Full Detected Text'),
-                    children: [
-                      Padding(
-                        padding: const EdgeInsets.all(8),
-                        child: SelectableText(_ocrResult!.rawText),
-                      ),
-                    ],
-                  ),
-                ],
+              if (_verifiedScan != null && _verifiedScan!.isUserVerified) ...[
                 const SizedBox(height: 12),
                 Container(
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
-                    color: AppTheme.dangerRed.withValues(alpha: 0.08),
+                    color: AppTheme.successGreen.withValues(alpha: 0.1),
                     borderRadius: BorderRadius.circular(12),
-                    border: Border.all(
-                      color: AppTheme.dangerRed.withValues(alpha: 0.3),
-                    ),
                   ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                  child: Row(
                     children: [
-                      const Text(
-                        'Medical Safety Check: Automated text recognition can misread similar letters or numbers. Always compare the Medicine Name and Strength below against your physical package and doctor’s prescription.',
-                        style: TextStyle(fontSize: 13),
-                      ),
-                      const SizedBox(height: 6),
-                      CheckboxListTile(
-                        contentPadding: EdgeInsets.zero,
-                        controlAffinity: ListTileControlAffinity.leading,
-                        value: _ocrVerified,
-                        onChanged: (v) =>
-                            setState(() => _ocrVerified = v ?? false),
-                        title: const Text(
-                          'I have verified the medicine name and strength against the physical label.',
-                          style: TextStyle(
-                              fontWeight: FontWeight.w600, fontSize: 13.5),
+                      const Icon(Icons.verified_outlined,
+                          color: AppTheme.successGreen),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          'Verified: ${_verifiedScan!.brandName ?? ""}'
+                          '${_verifiedScan!.strength != null ? " (${_verifiedScan!.strength})" : ""}',
+                          style: const TextStyle(fontWeight: FontWeight.w600),
                         ),
                       ),
                     ],
