@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/utils/web_opener.dart';
 import '../../../app/providers/app_providers.dart';
 import '../../../app/theme/app_theme.dart';
 import '../../../core/constants/app_constants.dart';
@@ -32,11 +33,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
     super.dispose();
   }
 
-  bool get _showAppleSignIn {
-    if (kIsWeb) return true;
-    return defaultTargetPlatform == TargetPlatform.iOS ||
-        defaultTargetPlatform == TargetPlatform.macOS;
-  }
+  bool get _showAppleSignIn => true;
 
   Future<void> _handleGoogle() async {
     setState(() {
@@ -360,6 +357,16 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                           ),
                         ],
                       ),
+                      if (kIsWeb) ...[
+                        const SizedBox(height: 12),
+                        OutlinedButton.icon(
+                          onPressed: () {
+                            openUrlInNewTab('/download.html');
+                          },
+                          icon: const Icon(Icons.android_rounded),
+                          label: const Text('Download for Android (APK)'),
+                        ),
+                      ],
                     ],
                   ),
                 ),

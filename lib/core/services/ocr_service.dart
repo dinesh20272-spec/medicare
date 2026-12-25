@@ -1,15 +1,18 @@
 import 'package:flutter/foundation.dart';
 import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:permission_handler/permission_handler.dart';
 
 class OcrScanResult {
   final String rawText;
   final List<String> candidateNames;
+  final Uint8List? imageBytes;
   final String? errorMessage;
 
   const OcrScanResult({
     required this.rawText,
     required this.candidateNames,
+    this.imageBytes,
     this.errorMessage,
   });
 
@@ -22,21 +25,27 @@ class OcrService {
 
   final ImagePicker _picker = ImagePicker();
 
-  bool get isSupported => !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+  bool get isNativeOcrSupported =>
+      !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.android ||
+          defaultTargetPlatform == TargetPlatform.iOS);
 
   Future<OcrScanResult> scanMedicineLabel({
     ImageSource source = ImageSource.camera,
   }) async {
-    if (!isSupported) {
-      return const OcrScanResult(
-        rawText: '',
-        candidateNames: [],
-        errorMessage:
-            'Camera OCR scanning is available on the Android app. Please enter the medicine name manually.',
-      );
-    }
-
     try {
+      if (!kIsWeb && source == ImageSource.camera) {
+        final status = await Permission.camera.request();
+        if (!status.isGranted) {
+          return const OcrScanResult(
+            rawText: '',
+            candidateNames: [],
+            errorMessage:
+                'Camera permission was denied. Please allow camera access in settings or enter the medicine name manually.',
+          );
+        }
+      }
+
       final picked = await _picker.pickImage(
         source: source,
         imageQuality: 85,
@@ -50,15 +59,28 @@ class OcrService {
         );
       }
 
+      final bytes = await picked.readAsBytes();
+
+      if (!isNativeOcrSupported) {
+        return OcrScanResult(
+          rawText: '',
+          candidateNames: const [],
+          imageBytes: bytes,
+          errorMessage:
+              'Photo captured! Automatic OCR text extraction runs on the Android app—please read your label photo below and type the medicine name to confirm.',
+        );
+      }
+
       final inputImage = InputImage.fromFilePath(picked.path);
       final recognizer = TextRecognizer(script: TextRecognitionScript.latin);
       try {
         final recognized = await recognizer.processImage(inputImage);
         final rawText = recognized.text.trim();
         if (rawText.isEmpty) {
-          return const OcrScanResult(
+          return OcrScanResult(
             rawText: '',
-            candidateNames: [],
+            candidateNames: const [],
+            imageBytes: bytes,
             errorMessage:
                 'No printed text could be recognized. Please try again in good lighting or enter manually.',
           );
@@ -67,6 +89,7 @@ class OcrService {
         return OcrScanResult(
           rawText: rawText,
           candidateNames: candidates,
+          imageBytes: bytes,
         );
       } finally {
         await recognizer.close();
@@ -75,7 +98,7 @@ class OcrService {
       return OcrScanResult(
         rawText: '',
         candidateNames: const [],
-        errorMessage: 'Unable to scan label: $e',
+        errorMessage: 'Unable to access camera or image: $e',
       );
     }
   }

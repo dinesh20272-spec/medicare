@@ -567,6 +567,18 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
               ],
               if (_ocrResult != null) ...[
                 const SizedBox(height: 14),
+                if (_ocrResult!.imageBytes != null) ...[
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(12),
+                    child: Image.memory(
+                      _ocrResult!.imageBytes!,
+                      height: 180,
+                      width: double.infinity,
+                      fit: BoxFit.cover,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                ],
                 if (_ocrResult!.errorMessage != null)
                   Text(
                     _ocrResult!.errorMessage!,
