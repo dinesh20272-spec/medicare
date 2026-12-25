@@ -35,6 +35,16 @@
     <p>Never Forget Your Medicines Again. Manage medicine schedules, receive reminders and organize your medication routine using MediCare.</p>
     <p><a href="/download.html">Download MediCare for Android</a> | <a href="/privacy.html">Privacy Policy</a></p>
   </noscript>
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+  <script>
+    window.medicareRunOcr = async function(dataUrl) {
+      if (!window.Tesseract) {
+        throw new Error('OCR engine is still loading or blocked. Please check your connection or enter manually.');
+      }
+      const result = await window.Tesseract.recognize(dataUrl, 'eng');
+      return (result && result.data && result.data.text) ? result.data.text : '';
+    };
+  </script>
   <script src="flutter_bootstrap.js" async></script>
 </body>
 </html>

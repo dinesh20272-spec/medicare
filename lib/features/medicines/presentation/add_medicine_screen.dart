@@ -41,6 +41,7 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
   // OCR state
   bool _scanning = false;
   OcrScanResult? _ocrResult;
+  bool _ocrVerified = false;
 
   // Voice state
   bool _listening = false;
@@ -95,13 +96,21 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
     setState(() {
       _scanning = true;
       _ocrResult = null;
+      _ocrVerified = false;
     });
-    final res = await OcrService.instance.scanMedicineLabel(source: source);
+    final res =
+        await OcrService.instance.scanMedicineLabel(context, source: source);
     if (!mounted) return;
     setState(() {
       _scanning = false;
       _ocrResult = res;
       _entryMethod = 'camera';
+      if (res.candidateNames.isNotEmpty && _nameCtrl.text.trim().isEmpty) {
+        _nameCtrl.text = res.candidateNames.first;
+      }
+      if (res.detectedStrength != null && _strengthCtrl.text.trim().isEmpty) {
+        _strengthCtrl.text = res.detectedStrength!;
+      }
     });
   }
 
@@ -175,6 +184,17 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
     if (_reminderTimes.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Please add at least one reminder time.')),
+      );
+      return;
+    }
+
+    if (_entryMethod == 'camera' && !_ocrVerified) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Please check the verification box confirming you checked the medicine name and strength against the physical label.',
+          ),
+        ),
       );
       return;
     }
@@ -606,6 +626,19 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
                     }).toList(),
                   ),
                 ],
+                if (_ocrResult!.detectedStrength != null) ...[
+                  const SizedBox(height: 8),
+                  ActionChip(
+                    avatar: const Icon(Icons.science_outlined, size: 18),
+                    label: Text(
+                        'Detected strength: ${_ocrResult!.detectedStrength!}'),
+                    onPressed: () {
+                      setState(() {
+                        _strengthCtrl.text = _ocrResult!.detectedStrength!;
+                      });
+                    },
+                  ),
+                ],
                 if (_ocrResult!.rawText.isNotEmpty) ...[
                   const SizedBox(height: 12),
                   ExpansionTile(
@@ -618,6 +651,39 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
                     ],
                   ),
                 ],
+                const SizedBox(height: 12),
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: AppTheme.dangerRed.withValues(alpha: 0.08),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: AppTheme.dangerRed.withValues(alpha: 0.3),
+                    ),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Medical Safety Check: Automated text recognition can misread similar letters or numbers. Always compare the Medicine Name and Strength below against your physical package and doctor’s prescription.',
+                        style: TextStyle(fontSize: 13),
+                      ),
+                      const SizedBox(height: 6),
+                      CheckboxListTile(
+                        contentPadding: EdgeInsets.zero,
+                        controlAffinity: ListTileControlAffinity.leading,
+                        value: _ocrVerified,
+                        onChanged: (v) =>
+                            setState(() => _ocrVerified = v ?? false),
+                        title: const Text(
+                          'I have verified the medicine name and strength against the physical label.',
+                          style: TextStyle(
+                              fontWeight: FontWeight.w600, fontSize: 13.5),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               ],
             ],
           ),
