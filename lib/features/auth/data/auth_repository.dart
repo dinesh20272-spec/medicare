@@ -1,12 +1,17 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
+import 'package:google_sign_in/google_sign_in.dart';
 import '../../../core/errors/firestore_error_info.dart';
 import '../domain/user_profile.dart';
 
 class AuthRepository {
   final FirebaseAuth _auth;
   final FirebaseFirestore _firestore;
+  bool _googleSignInInitialized = false;
+
+  static const String _androidServerClientId =
+      '154444889491-t60ik400ak6u8kcb5ga7qqsl969flsua.apps.googleusercontent.com';
 
   AuthRepository({
     required FirebaseAuth auth,
@@ -19,12 +24,30 @@ class AuthRepository {
   User? get currentUser => _auth.currentUser;
 
   Future<UserCredential> signInWithGoogle() async {
-    final provider = GoogleAuthProvider();
-    provider.addScope('email');
-    provider.addScope('profile');
-    final cred = kIsWeb
-        ? await _auth.signInWithPopup(provider)
-        : await _auth.signInWithProvider(provider);
+    final UserCredential cred;
+    if (kIsWeb) {
+      final provider = GoogleAuthProvider()
+        ..addScope('email')
+        ..addScope('profile');
+      cred = await _auth.signInWithPopup(provider);
+    } else {
+      if (!_googleSignInInitialized) {
+        await GoogleSignIn.instance.initialize(
+          serverClientId: _androidServerClientId,
+        );
+        _googleSignInInitialized = true;
+      }
+      final googleUser = await GoogleSignIn.instance.authenticate();
+      final idToken = googleUser.authentication.idToken;
+      if (idToken == null) {
+        throw FirebaseAuthException(
+          code: 'missing-google-id-token',
+          message: 'Google Sign-In did not return an ID token.',
+        );
+      }
+      final oauthCred = GoogleAuthProvider.credential(idToken: idToken);
+      cred = await _auth.signInWithCredential(oauthCred);
+    }
     if (cred.user != null) {
       await _ensureUserDocument(cred.user!);
     }

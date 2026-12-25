@@ -12,7 +12,20 @@
           "package_name": "com.medicare.app.medicare"
         }
       },
-      "oauth_client": [],
+      "oauth_client": [
+        {
+          "client_id": "154444889491-fgu3ljqboafoll1jjprqab2h5ad6ir39.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.medicare.app.medicare",
+            "certificate_hash": "f8f15067f2d374768c4436c7d626cd5f4e7fbb11"
+          }
+        },
+        {
+          "client_id": "154444889491-t60ik400ak6u8kcb5ga7qqsl969flsua.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
       "api_key": [
         {
           "current_key": "AIzaSyBJbTNT0HMb2qvwcxyEai3EicRS_idbiHU"
@@ -20,7 +33,12 @@
       ],
       "services": {
         "appinvite_service": {
-          "other_platform_oauth_client": []
+          "other_platform_oauth_client": [
+            {
+              "client_id": "154444889491-t60ik400ak6u8kcb5ga7qqsl969flsua.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
         }
       }
     }

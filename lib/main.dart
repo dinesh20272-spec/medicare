@@ -8,9 +8,12 @@ import 'firebase_options.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await Firebase.initializeApp(
-    options: DefaultFirebaseOptions.currentPlatform,
-  );
+
+  if (Firebase.apps.isEmpty) {
+    await Firebase.initializeApp(
+      options: DefaultFirebaseOptions.currentPlatform,
+    );
+  }
 
   final firestore = FirebaseFirestore.instanceFor(
     app: Firebase.app(),
@@ -18,7 +21,11 @@ Future<void> main() async {
   );
   firestore.settings = const Settings(persistenceEnabled: true);
 
-  await NotificationService.instance.init();
+  try {
+    await NotificationService.instance.init();
+  } catch (e, st) {
+    debugPrint('NotificationService init error: $e\n$st');
+  }
 
   runApp(
     const ProviderScope(
