@@ -56,7 +56,10 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: '/medicines/add',
-        builder: (context, state) => const AddMedicineScreen(),
+        builder: (context, state) {
+          final scan = state.extra as ScannedMedicineData?;
+          return AddMedicineScreen(initialScan: scan);
+        },
       ),
       GoRoute(
         path: '/medicines/scan',

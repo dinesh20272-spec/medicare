@@ -153,7 +153,7 @@ class _MedicineVerificationScreenState
                         borderRadius: BorderRadius.circular(12),
                       ),
                       child: const Text(
-                        'We could not confidently read this medicine name. Please check the packaging and enter the correct name manually.',
+                        'Medicine name not clearly detected. Please scan again or enter manually.',
                         style: TextStyle(fontWeight: FontWeight.w600),
                       ),
                     ),
@@ -219,6 +219,7 @@ class _MedicineVerificationScreenState
                             label: 'Brand Name *',
                             controller: _brandCtrl,
                             originalExtracted: d.brandName,
+                            isUncertain: d.uncertainFields.contains('brandName'),
                             readOnly: !_editMode,
                             requiredField: true,
                             onChanged: (_) => setState(() {}),
@@ -228,6 +229,7 @@ class _MedicineVerificationScreenState
                             label: 'Generic Name',
                             controller: _genericCtrl,
                             originalExtracted: d.genericName,
+                            isUncertain: d.uncertainFields.contains('genericName'),
                             readOnly: !_editMode,
                             onChanged: (_) => setState(() {}),
                           ),
@@ -236,6 +238,7 @@ class _MedicineVerificationScreenState
                             label: 'Strength',
                             controller: _strengthCtrl,
                             originalExtracted: d.strength,
+                            isUncertain: d.uncertainFields.contains('strength'),
                             readOnly: !_editMode,
                             onChanged: (_) => setState(() {}),
                           ),
@@ -244,6 +247,7 @@ class _MedicineVerificationScreenState
                             label: 'Dosage Form',
                             controller: _formCtrl,
                             originalExtracted: d.dosageForm,
+                            isUncertain: d.uncertainFields.contains('dosageForm'),
                             readOnly: !_editMode,
                             onChanged: (_) => setState(() {}),
                           ),
@@ -252,6 +256,7 @@ class _MedicineVerificationScreenState
                             label: 'Manufacturer',
                             controller: _mfgCtrl,
                             originalExtracted: d.manufacturer,
+                            isUncertain: d.uncertainFields.contains('manufacturer'),
                             readOnly: !_editMode,
                             onChanged: (_) => setState(() {}),
                           ),
@@ -260,6 +265,7 @@ class _MedicineVerificationScreenState
                             label: 'Expiry Date',
                             controller: _expiryCtrl,
                             originalExtracted: d.expiryDate,
+                            isUncertain: d.uncertainFields.contains('expiryDate'),
                             readOnly: !_editMode,
                             onChanged: (_) => setState(() {}),
                           ),
@@ -268,6 +274,7 @@ class _MedicineVerificationScreenState
                             label: 'Batch Number',
                             controller: _batchCtrl,
                             originalExtracted: d.batchNumber,
+                            isUncertain: d.uncertainFields.contains('batchNumber'),
                             readOnly: !_editMode,
                             onChanged: (_) => setState(() {}),
                           ),
@@ -334,6 +341,7 @@ class _VerifiedField extends StatelessWidget {
   final String label;
   final TextEditingController controller;
   final String? originalExtracted;
+  final bool isUncertain;
   final bool readOnly;
   final bool requiredField;
   final ValueChanged<String> onChanged;
@@ -344,6 +352,7 @@ class _VerifiedField extends StatelessWidget {
     required this.originalExtracted,
     required this.readOnly,
     required this.onChanged,
+    this.isUncertain = false,
     this.requiredField = false,
   });
 
@@ -363,6 +372,9 @@ class _VerifiedField extends StatelessWidget {
     } else if (isUserEdited) {
       statusText = 'User-confirmed';
       statusColor = AppTheme.successGreen;
+    } else if (isUncertain) {
+      statusText = 'Uncertain – Please verify';
+      statusColor = AppTheme.warningAmber;
     } else {
       statusText = 'Extracted (unverified)';
       statusColor = AppTheme.secondaryBlue;
@@ -392,6 +404,13 @@ class _VerifiedField extends StatelessWidget {
           onChanged: onChanged,
           decoration: InputDecoration(
             hintText: 'Not detected – Please enter manually.',
+            enabledBorder: isUncertain && !isUserEdited
+                ? OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(14),
+                    borderSide:
+                        const BorderSide(color: AppTheme.warningAmber, width: 2),
+                  )
+                : null,
           ),
           validator: requiredField
               ? (v) {

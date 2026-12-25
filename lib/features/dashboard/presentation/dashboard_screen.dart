@@ -65,10 +65,27 @@ class DashboardScreen extends ConsumerWidget {
                       ],
                     ),
                   ),
-                  FilledButton.icon(
-                    onPressed: () => context.push('/medicines/add'),
-                    icon: const Icon(Icons.add_rounded),
-                    label: const Text('Quick Add'),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      OutlinedButton.icon(
+                        onPressed: () async {
+                          final verified = await context
+                              .push<dynamic>('/medicines/scan');
+                          if (verified != null && context.mounted) {
+                            context.push('/medicines/add', extra: verified);
+                          }
+                        },
+                        icon: const Icon(Icons.document_scanner_outlined),
+                        label: const Text('Scan Medicine'),
+                      ),
+                      FilledButton.icon(
+                        onPressed: () => context.push('/medicines/add'),
+                        icon: const Icon(Icons.add_rounded),
+                        label: const Text('Quick Add'),
+                      ),
+                    ],
                   ),
                 ],
               ),

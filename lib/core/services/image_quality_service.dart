@@ -8,6 +8,7 @@ class ImageQualityResult {
   final int width;
   final int height;
   final double meanBrightness;
+  final double glareRatio;
   final double sharpnessScore;
 
   const ImageQualityResult({
@@ -17,6 +18,7 @@ class ImageQualityResult {
     required this.width,
     required this.height,
     required this.meanBrightness,
+    required this.glareRatio,
     required this.sharpnessScore,
   });
 }
@@ -38,42 +40,54 @@ class ImageQualityService {
         width: 0,
         height: 0,
         meanBrightness: 0,
+        glareRatio: 0,
         sharpnessScore: 0,
       );
     }
 
-    final width = decoded.width;
-    final height = decoded.height;
+    final oriented = img.bakeOrientation(decoded);
+    final width = oriented.width;
+    final height = oriented.height;
     final issues = <String>[];
 
     if (width < 320 || height < 240) {
       issues.add('Low resolution (${width}x$height)');
     }
 
-    // Downscale for fast brightness & Laplacian sharpness check
-    final sample = width > 320 ? img.copyResize(decoded, width: 320) : decoded;
+    final sample = width > 320 ? img.copyResize(oriented, width: 320) : oriented;
     final sw = sample.width;
     final sh = sample.height;
+    final totalPixels = sw * sh;
 
-    final gray = List<double>.filled(sw * sh, 0);
+    final gray = List<double>.filled(totalPixels, 0);
     double sumLum = 0;
+    int glarePixels = 0;
+
     for (var y = 0; y < sh; y++) {
       for (var x = 0; x < sw; x++) {
         final p = sample.getPixel(x, y);
         final lum = 0.299 * p.r + 0.587 * p.g + 0.114 * p.b;
         gray[y * sw + x] = lum;
         sumLum += lum;
+        if (lum >= 248) {
+          glarePixels++;
+        }
       }
     }
 
-    final meanBrightness = sumLum / (sw * sh);
+    final meanBrightness = sumLum / totalPixels;
+    final glareRatio = glarePixels / totalPixels;
+
     if (meanBrightness < 38) {
       issues.add('Poor lighting (image is too dark)');
     } else if (meanBrightness > 242) {
       issues.add('Overexposed (image is too bright / washed out)');
     }
 
-    // Compute variance of 4-neighbor Laplacian as blur metric
+    if (glareRatio > 0.28) {
+      issues.add('Heavy glare detected (tilt foil strip slightly away from light)');
+    }
+
     double lapSum = 0;
     double lapSqSum = 0;
     var count = 0;
@@ -108,6 +122,7 @@ class ImageQualityService {
       width: width,
       height: height,
       meanBrightness: meanBrightness,
+      glareRatio: glareRatio,
       sharpnessScore: sharpnessScore,
     );
   }

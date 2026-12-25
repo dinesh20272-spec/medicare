@@ -12,8 +12,13 @@ import '../domain/scanned_medicine_data.dart';
 
 class AddMedicineScreen extends ConsumerStatefulWidget {
   final Medicine? existingMedicine;
+  final ScannedMedicineData? initialScan;
 
-  const AddMedicineScreen({super.key, this.existingMedicine});
+  const AddMedicineScreen({
+    super.key,
+    this.existingMedicine,
+    this.initialScan,
+  });
 
   @override
   ConsumerState<AddMedicineScreen> createState() => _AddMedicineScreenState();
@@ -64,8 +69,40 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
       _repeatFrequency = med.repeatFrequency;
       _selectedDays = List<int>.from(med.selectedDays);
       _entryMethod = med.entryMethod;
+    } else if (widget.initialScan != null) {
+      _applyVerifiedScan(widget.initialScan!);
+      _entryTab = 1;
     }
     _loadVoiceLocales();
+  }
+
+  void _applyVerifiedScan(ScannedMedicineData verified) {
+    _verifiedScan = verified;
+    _entryMethod = 'camera';
+    _nameCtrl.text = verified.brandName ?? '';
+    if (verified.strength != null && verified.strength!.isNotEmpty) {
+      _strengthCtrl.text = verified.strength!;
+    }
+    final descParts = [
+      if (verified.genericName != null && verified.genericName!.isNotEmpty)
+        'Generic: ${verified.genericName}',
+      if (verified.dosageForm != null && verified.dosageForm!.isNotEmpty)
+        'Form: ${verified.dosageForm}',
+    ];
+    if (descParts.isNotEmpty) {
+      _descCtrl.text = descParts.join(' • ');
+    }
+    final noteParts = [
+      if (verified.manufacturer != null && verified.manufacturer!.isNotEmpty)
+        'Mfg: ${verified.manufacturer}',
+      if (verified.expiryDate != null && verified.expiryDate!.isNotEmpty)
+        'Exp: ${verified.expiryDate}',
+      if (verified.batchNumber != null && verified.batchNumber!.isNotEmpty)
+        'Batch: ${verified.batchNumber}',
+    ];
+    if (noteParts.isNotEmpty) {
+      _notesCtrl.text = noteParts.join(' | ');
+    }
   }
 
   Future<void> _loadVoiceLocales() async {

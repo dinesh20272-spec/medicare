@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
+import 'package:medicare/core/services/image_preprocessor.dart';
 import 'package:medicare/core/services/image_quality_service.dart';
 import 'package:medicare/core/services/medicine_label_parser.dart';
 
@@ -29,6 +30,28 @@ Exp: 12/2028
       expect(data.mfgDate, '01/2026');
       expect(data.expiryDate, '12/2028');
       expect(data.isExpired, isFalse);
+    });
+
+    test('splits single-line DOLO 650 PARACETAMOL 650 mg accurately', () {
+      const lineOcr = 'DOLO 650 PARACETAMOL 650 mg\nTablets';
+      final data = MedicineLabelParser.parse(lineOcr);
+      expect(data.brandName, 'DOLO 650');
+      expect(data.genericName, 'Paracetamol');
+      expect(data.strength, '650 mg');
+      expect(data.dosageForm, 'Tablet');
+    });
+
+    test('mergePasses marks disagreeing fields as uncertain', () {
+      const pass1 = 'DOLO 650\nParacetamol\n650 mg\nExp: 12/2028';
+      const pass2 = 'DOLO 650\nParacetamol\n500 mg\nExp: 12/2028';
+      final merged = MedicineLabelParser.mergePasses(
+        pass1,
+        pass2,
+        now: DateTime(2026, 12, 25),
+      );
+      expect(merged.brandName, 'DOLO 650');
+      expect(merged.uncertainFields, contains('strength'));
+      expect(merged.uncertainFields, isNot(contains('brandName')));
     });
 
     test('never invents missing expiry date and never treats batch as name', () {
@@ -60,7 +83,7 @@ Exp: 05/2024
     test('asks user to select when multiple candidate names appear', () {
       const multiOcr = '''
 Glucophage
-Metformin Hydrochloride
+Augmentin
 500 mg
 ''';
       final data = MedicineLabelParser.parse(multiOcr);
@@ -79,7 +102,7 @@ Metformin Hydrochloride
     });
   });
 
-  group('ImageQualityService checks', () {
+  group('ImageQualityService & ImagePreprocessor', () {
     test('rejects low resolution image', () {
       final small = img.Image(width: 100, height: 100);
       final bytes = Uint8List.fromList(img.encodePng(small));
@@ -99,10 +122,26 @@ Metformin Hydrochloride
       expect(res.issues, contains('Blurry image (text edges are not sharp)'));
     });
 
-    test('accepts well-lit sharp high-resolution image', () {
+    test('detects heavy glare on reflective aluminium foil', () {
+      final foil = img.Image(width: 640, height: 480);
+      img.fill(foil, color: img.ColorRgb8(255, 255, 255));
+      img.fillRect(
+        foil,
+        x1: 20,
+        y1: 20,
+        x2: 200,
+        y2: 200,
+        color: img.ColorRgb8(80, 80, 80),
+      );
+      final bytes = Uint8List.fromList(img.encodePng(foil));
+      final res = ImageQualityService.instance.evaluate(bytes);
+      expect(res.isAcceptable, isFalse);
+      expect(res.glareRatio, greaterThan(0.28));
+    });
+
+    test('accepts well-lit sharp high-resolution image and preprocesses both passes', () {
       final sharp = img.Image(width: 640, height: 480);
       img.fill(sharp, color: img.ColorRgb8(220, 220, 220));
-      // Draw high-contrast label text bars
       for (var y = 100; y < 300; y += 20) {
         img.fillRect(
           sharp,
@@ -116,6 +155,10 @@ Metformin Hydrochloride
       final bytes = Uint8List.fromList(img.encodePng(sharp));
       final res = ImageQualityService.instance.evaluate(bytes);
       expect(res.isAcceptable, isTrue);
+
+      final pre = ImagePreprocessor.process(bytes);
+      expect(pre.orientedCroppedBytes, isNotEmpty);
+      expect(pre.enhancedForOcrBytes, isNotEmpty);
     });
   });
 }

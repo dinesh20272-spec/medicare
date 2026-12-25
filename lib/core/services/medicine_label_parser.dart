@@ -4,6 +4,41 @@ import '../../features/medicines/domain/scanned_medicine_data.dart';
 class MedicineLabelParser {
   MedicineLabelParser._();
 
+  static const List<String> _knownGenerics = [
+    'Paracetamol',
+    'Acetaminophen',
+    'Ibuprofen',
+    'Metformin',
+    'Amoxicillin',
+    'Azithromycin',
+    'Omeprazole',
+    'Pantoprazole',
+    'Rabeprazole',
+    'Esomeprazole',
+    'Atorvastatin',
+    'Rosuvastatin',
+    'Amlodipine',
+    'Telmisartan',
+    'Losartan',
+    'Glimepiride',
+    'Cetirizine',
+    'Levocetirizine',
+    'Aspirin',
+    'Clopidogrel',
+    'Diclofenac',
+    'Montelukast',
+    'Ciprofloxacin',
+    'Levofloxacin',
+    'Doxycycline',
+    'Domperidone',
+    'Ondansetron',
+    'Cholecalciferol',
+    'Vitamin D3',
+    'Cyanocobalamin',
+    'Ascorbic Acid',
+    'Folic Acid',
+  ];
+
   static ScannedMedicineData parse(
     String rawText, {
     Uint8List? imageBytes,
@@ -38,7 +73,7 @@ class MedicineLabelParser {
     final strength = _extractStrength(trimmed);
     final dosageForm = _extractDosageForm(trimmed);
     final manufacturer = _extractManufacturer(lines);
-    final genericName = _extractGenericName(lines);
+    final genericName = _extractGenericName(lines, trimmed);
 
     final candidateNames = _extractBrandCandidates(
       lines,
@@ -47,6 +82,7 @@ class MedicineLabelParser {
       mfgDate: mfgDate,
       manufacturer: manufacturer,
       genericName: genericName,
+      strength: strength,
     );
 
     final brandName = candidateNames.length == 1 ? candidateNames.first : null;
@@ -65,6 +101,82 @@ class MedicineLabelParser {
       otherVisibleText: trimmed,
       rawOcrText: trimmed,
       imageBytes: imageBytes,
+    );
+  }
+
+  /// Compares two OCR passes (Pass 1: original-cropped, Pass 2: enhanced)
+  /// and marks fields that disagree or appear in only one pass as uncertain.
+  static ScannedMedicineData mergePasses(
+    String pass1Text,
+    String pass2Text, {
+    Uint8List? imageBytes,
+    DateTime? now,
+  }) {
+    final p1 = parse(pass1Text, imageBytes: imageBytes, now: now);
+    final p2 = parse(pass2Text, imageBytes: imageBytes, now: now);
+
+    if (pass2Text.trim().isEmpty) return p1;
+    if (pass1Text.trim().isEmpty) {
+      return p2.copyWith(uncertainFields: {'brandName'});
+    }
+
+    final uncertain = <String>{};
+
+    T? pick<T>(T? a, T? b, String field) {
+      if (a == null && b == null) return null;
+      if (a != null && b != null) {
+        if (a.toString().toLowerCase() == b.toString().toLowerCase()) {
+          return a;
+        }
+        uncertain.add(field);
+        return a;
+      }
+      uncertain.add(field);
+      return a ?? b;
+    }
+
+    final mergedCandidates = <String>[];
+    // Prioritize candidates appearing in both passes
+    for (final c in p1.possibleBrandNames) {
+      if (p2.possibleBrandNames
+          .any((c2) => c2.toLowerCase() == c.toLowerCase())) {
+        mergedCandidates.add(c);
+      }
+    }
+    for (final c in [...p1.possibleBrandNames, ...p2.possibleBrandNames]) {
+      if (!mergedCandidates.any((m) => m.toLowerCase() == c.toLowerCase())) {
+        mergedCandidates.add(c);
+      }
+    }
+
+    final brand = pick(p1.brandName, p2.brandName, 'brandName') ??
+        (mergedCandidates.length == 1 ? mergedCandidates.first : null);
+    final generic = pick(p1.genericName, p2.genericName, 'genericName');
+    final strength = pick(p1.strength, p2.strength, 'strength');
+    final form = pick(p1.dosageForm, p2.dosageForm, 'dosageForm');
+    final mfg = pick(p1.manufacturer, p2.manufacturer, 'manufacturer');
+    final exp = pick(p1.expiryDate, p2.expiryDate, 'expiryDate');
+    final batch = pick(p1.batchNumber, p2.batchNumber, 'batchNumber');
+
+    final combinedRaw = pass1Text.trim() == pass2Text.trim()
+        ? pass1Text.trim()
+        : '--- Pass 1 (Original) ---\n${pass1Text.trim()}\n\n--- Pass 2 (Enhanced) ---\n${pass2Text.trim()}';
+
+    return ScannedMedicineData(
+      brandName: brand,
+      possibleBrandNames: mergedCandidates.take(6).toList(),
+      genericName: generic,
+      strength: strength,
+      dosageForm: form,
+      manufacturer: mfg,
+      expiryDate: exp,
+      isExpired: p1.isExpired || p2.isExpired,
+      batchNumber: batch,
+      mfgDate: p1.mfgDate ?? p2.mfgDate,
+      otherVisibleText: combinedRaw,
+      rawOcrText: combinedRaw,
+      imageBytes: imageBytes,
+      uncertainFields: uncertain,
     );
   }
 
@@ -151,8 +263,8 @@ class MedicineLabelParser {
       return expEndOfMonth.isBefore(now);
     }
 
-    final dmy =
-        RegExp(r'^(\d{1,2})[/\-.](\d{1,2})[/\-.](\d{2,4})$').firstMatch(expiryStr);
+    final dmy = RegExp(r'^(\d{1,2})[/\-.](\d{1,2})[/\-.](\d{2,4})$')
+        .firstMatch(expiryStr);
     if (dmy != null) {
       final day = int.tryParse(dmy.group(1)!);
       final month = int.tryParse(dmy.group(2)!);
@@ -190,7 +302,7 @@ class MedicineLabelParser {
     return null;
   }
 
-  static String? _extractGenericName(List<String> lines) {
+  static String? _extractGenericName(List<String> lines, String fullText) {
     final compPrefix = RegExp(
       r'^(?:composition|active\s*ingredient|generic(?:\s*name)?|each\s*(?:tablet|capsule|ml)\s*contains)\s*[:.\-]?\s*(.*)$',
       caseSensitive: false,
@@ -203,6 +315,13 @@ class MedicineLabelParser {
         if (i + 1 < lines.length) return lines[i + 1];
       }
     }
+
+    for (final generic in _knownGenerics) {
+      if (RegExp('\\b${RegExp.escape(generic)}\\b', caseSensitive: false)
+          .hasMatch(fullText)) {
+        return generic;
+      }
+    }
     return null;
   }
 
@@ -213,6 +332,7 @@ class MedicineLabelParser {
     String? mfgDate,
     String? manufacturer,
     String? genericName,
+    String? strength,
   }) {
     final noiseRegex = RegExp(
       r'\b(batch|b\.?\s*no|lot|exp|expiry|mfg|mfd|mrp|rs\.?|price|keep\s+out|children|store\s+in|cool|dry|protect|moisture|warning|caution|schedule|prescription|physician|dosage|composition|contains|each|manufactured|marketed|india|ltd|pvt|tablets?|capsules?|syrup|suspension|injection|ointment|cream|gel|drops|inhaler|solution|powder|spray)\b',
@@ -220,15 +340,36 @@ class MedicineLabelParser {
     );
 
     final candidates = <String>[];
-    for (final line in lines) {
-      if (line.length < 3 || line.length > 55) continue;
-      if (RegExp(r'^[\d\W]+$').hasMatch(line)) continue;
+    for (var line in lines) {
       if (noiseRegex.hasMatch(line)) continue;
       if (batchNumber != null && line.contains(batchNumber)) continue;
       if (expiryDate != null && line.contains(expiryDate)) continue;
       if (mfgDate != null && line.contains(mfgDate)) continue;
       if (manufacturer != null && line == manufacturer) continue;
-      if (genericName != null && line == genericName) continue;
+
+      // Handle combined lines like "DOLO 650 PARACETAMOL 650 mg"
+      if (genericName != null) {
+        final genIdx =
+            line.toLowerCase().indexOf(genericName.toLowerCase());
+        if (genIdx > 0) {
+          line = line.substring(0, genIdx).trim();
+        } else if (line.toLowerCase() == genericName.toLowerCase()) {
+          continue;
+        }
+      }
+      if (strength != null) {
+        if (line.toLowerCase() == strength.toLowerCase()) continue;
+        if (line.toLowerCase().endsWith(strength.toLowerCase())) {
+          final withoutStrength =
+              line.substring(0, line.length - strength.length).trim();
+          if (withoutStrength.length >= 3) {
+            line = withoutStrength;
+          }
+        }
+      }
+
+      if (line.length < 3 || line.length > 55) continue;
+      if (RegExp(r'^[\d\W]+$').hasMatch(line)) continue;
 
       if (!candidates.contains(line)) {
         candidates.add(line);

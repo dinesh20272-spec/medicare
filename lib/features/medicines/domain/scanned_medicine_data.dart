@@ -15,6 +15,7 @@ class ScannedMedicineData {
   final String rawOcrText;
   final Uint8List? imageBytes;
   final bool isUserVerified;
+  final Set<String> uncertainFields;
 
   const ScannedMedicineData({
     this.brandName,
@@ -31,10 +32,13 @@ class ScannedMedicineData {
     this.rawOcrText = '',
     this.imageBytes,
     this.isUserVerified = false,
+    this.uncertainFields = const {},
   });
 
   bool get hasConfidentBrandName =>
-      brandName != null && brandName!.trim().length >= 3;
+      brandName != null &&
+      brandName!.trim().length >= 3 &&
+      !uncertainFields.contains('brandName');
 
   ScannedMedicineData copyWith({
     String? brandName,
@@ -51,6 +55,7 @@ class ScannedMedicineData {
     String? rawOcrText,
     Uint8List? imageBytes,
     bool? isUserVerified,
+    Set<String>? uncertainFields,
   }) {
     return ScannedMedicineData(
       brandName: brandName ?? this.brandName,
@@ -67,6 +72,7 @@ class ScannedMedicineData {
       rawOcrText: rawOcrText ?? this.rawOcrText,
       imageBytes: imageBytes ?? this.imageBytes,
       isUserVerified: isUserVerified ?? this.isUserVerified,
+      uncertainFields: uncertainFields ?? this.uncertainFields,
     );
   }
 }
