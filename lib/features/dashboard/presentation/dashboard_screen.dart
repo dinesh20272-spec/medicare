@@ -123,7 +123,7 @@ class DashboardScreen extends ConsumerWidget {
                               onPressed: () =>
                                   openUrlInNewTab('/download.html'),
                               icon: const Icon(Icons.android_rounded, size: 18),
-                              label: const Text('Download Android App (APK)'),
+                              label: const Text('⬇ Download MediCare for Android'),
                             ),
                           ],
                         ),

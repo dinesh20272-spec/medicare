@@ -364,7 +364,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                             openUrlInNewTab('/download.html');
                           },
                           icon: const Icon(Icons.android_rounded),
-                          label: const Text('Download for Android (APK)'),
+                          label: const Text('⬇ Download MediCare for Android'),
                         ),
                       ],
                     ],

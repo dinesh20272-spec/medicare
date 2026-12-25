@@ -17,21 +17,29 @@
     * { box-sizing: border-box; }
     body { font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background: var(--bg); color: var(--text); margin: 0; line-height: 1.6; }
     .wrap { max-width: 980px; margin: 0 auto; padding: 28px 20px 64px; }
-    header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin-bottom: 32px; }
+    header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin-bottom: 28px; }
     .brand { display: flex; align-items: center; gap: 12px; font-weight: 800; font-size: 1.35rem; }
     .brand img { width: 42px; height: 42px; border-radius: 10px; }
-    .hero { background: linear-gradient(135deg, var(--teal), var(--blue)); color: #fff; border-radius: 24px; padding: 40px 28px; }
+    .hero { background: linear-gradient(135deg, var(--teal), var(--blue)); color: #fff; border-radius: 24px; padding: 36px 28px; }
     .hero h1 { font-size: clamp(1.9rem, 4vw, 2.7rem); margin: 0 0 12px; line-height: 1.2; }
-    .hero p { font-size: 1.1rem; max-width: 640px; opacity: 0.95; margin: 0 0 24px; }
-    .actions { display: flex; flex-wrap: wrap; gap: 12px; }
-    .btn { display: inline-flex; align-items: center; justify-content: center; padding: 14px 22px; border-radius: 12px; font-weight: 700; text-decoration: none; font-size: 1rem; }
-    .btn-primary { background: #fff; color: var(--teal); }
+    .hero p { font-size: 1.08rem; max-width: 640px; opacity: 0.95; margin: 0 0 22px; }
+    .actions { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+    .btn { display: inline-flex; align-items: center; justify-content: center; padding: 15px 24px; border-radius: 12px; font-weight: 700; text-decoration: none; font-size: 1.02rem; cursor: pointer; border: none; }
+    .btn-primary { background: #fff; color: var(--teal); box-shadow: 0 6px 20px rgba(0,0,0,0.14); }
     .btn-secondary { background: rgba(255,255,255,0.16); color: #fff; border: 1px solid rgba(255,255,255,0.45); }
-    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; margin-top: 28px; }
+    .meta { margin-top: 16px; font-size: 0.95rem; opacity: 0.92; display: flex; flex-wrap: wrap; gap: 14px; }
+    .meta span { background: rgba(255,255,255,0.15); padding: 4px 10px; border-radius: 8px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 16px; margin-top: 28px; }
     .card { background: #fff; border: 1px solid #E2E8F0; border-radius: 16px; padding: 22px; }
     .card h2 { margin-top: 0; font-size: 1.2rem; color: var(--teal); }
+    .install-highlight { border: 2px solid var(--teal); background: #F0FDFA; transition: all 0.25s ease; }
+    .hidden { display: none !important; }
     footer { margin-top: 40px; padding-top: 20px; border-top: 1px solid #E2E8F0; color: var(--muted); font-size: 0.92rem; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; }
     footer a { color: var(--blue); text-decoration: none; }
+    @media (max-width: 640px) {
+      .actions { flex-direction: column; align-items: stretch; }
+      .btn { width: 100%; }
+    }
   </style>
 </head>
 <body>
@@ -51,11 +59,35 @@
       <h1>Never Forget Your Medicines Again.</h1>
       <p>Manage medicine schedules, receive reminders and organize your medication routine using MediCare — completely free across Android and Web.</p>
       <div class="actions">
-        <a class="btn btn-primary" href="https://github.com/dinesh20272-spec/medicare/releases/latest/download/app-release.apk">Download for Android (APK)</a>
+        <a id="apk-download-btn" class="btn btn-primary hidden" href="#" download>⬇ Download MediCare for Android</a>
         <a class="btn btn-secondary" href="/">Open Web Application</a>
-        <a class="btn btn-secondary" href="https://github.com/dinesh20272-spec/medicare" target="_blank" rel="noopener">View GitHub Repository</a>
+        <a class="btn btn-secondary" href="https://github.com/dinesh20272-spec/medicare/releases" target="_blank" rel="noopener">All Releases on GitHub</a>
       </div>
-      <p style="font-size:0.9rem; margin-top:16px; margin-bottom:0; opacity:0.88;">Version 1.0.0 &bull; Minimum Android: 6.0 (API 23) &bull; Free &amp; Open Source</p>
+      <p id="apk-unavailable" class="hidden" style="margin-top:14px; font-weight:600; background:rgba(0,0,0,0.2); padding:10px 14px; border-radius:10px;">
+        Android APK is not currently published in the latest release. Please check GitHub Releases or use the Web Application above.
+      </p>
+      <div id="release-meta" class="meta hidden">
+        <span id="meta-version">Version: --</span>
+        <span id="meta-size">APK Size: --</span>
+        <span id="meta-date">Released: --</span>
+        <span>Min Android: 6.0 (API 23)</span>
+      </div>
+    </section>
+
+    <section id="install-section" class="card" style="margin-top:24px;">
+      <h2>Android Installation Instructions</h2>
+      <p id="post-download-banner" class="hidden" style="color:var(--teal); font-weight:700;">
+        Your MediCare APK download has started! Follow these steps to install:
+      </p>
+      <ol>
+        <li>Open your <strong>Downloads</strong> folder.</li>
+        <li>Tap the <strong>MediCare APK</strong> (<code>app-release.apk</code>).</li>
+        <li>Follow Android's installation prompts.</li>
+        <li>Open <strong>MediCare</strong> after installation.</li>
+      </ol>
+      <p style="color:var(--muted); font-size:0.92rem; margin-bottom:0;">
+        Medical Disclaimer: MediCare is a reminder and tracking tool only and does not provide medical advice or dosage recommendations.
+      </p>
     </section>
 
     <section class="grid">
@@ -77,18 +109,6 @@
       </article>
     </section>
 
-    <section class="card" style="margin-top:24px;">
-      <h2>How to Install the Android APK</h2>
-      <ol>
-        <li>Tap <strong>Download for Android (APK)</strong> above to download <code>app-release.apk</code> from GitHub Releases.</li>
-        <li>Open the downloaded file from your Android notification shade or <strong>Files</strong> app.</li>
-        <li>If prompted, tap <strong>Settings &rarr; Allow from this source</strong>, then tap <strong>Install</strong>.</li>
-      </ol>
-      <p style="color:var(--muted); font-size:0.92rem; margin-bottom:0;">
-        Medical Disclaimer: MediCare is a reminder and tracking tool only and does not provide medical advice or dosage recommendations.
-      </p>
-    </section>
-
     <footer>
       <span>&copy; 2026 MediCare</span>
       <div>
@@ -98,5 +118,55 @@
       </div>
     </footer>
   </div>
+
+  <script>
+    (async function loadLatestRelease() {
+      const btn = document.getElementById('apk-download-btn');
+      const unavail = document.getElementById('apk-unavailable');
+      const meta = document.getElementById('release-meta');
+      const versionEl = document.getElementById('meta-version');
+      const sizeEl = document.getElementById('meta-size');
+      const dateEl = document.getElementById('meta-date');
+      const installSection = document.getElementById('install-section');
+      const postBanner = document.getElementById('post-download-banner');
+
+      try {
+        const res = await fetch('https://api.github.com/repos/dinesh20272-spec/medicare/releases/latest', {
+          headers: { 'Accept': 'application/vnd.github+json' }
+        });
+        if (!res.ok) throw new Error('No release found');
+        const release = await res.json();
+        const assets = Array.isArray(release.assets) ? release.assets : [];
+        const apk = assets.find(a => a.name && a.name.toLowerCase().endsWith('.apk'));
+
+        if (!apk || !apk.browser_download_url) {
+          unavail.classList.remove('hidden');
+          return;
+        }
+
+        const sizeMb = (apk.size / (1024 * 1024)).toFixed(1) + ' MB';
+        const published = release.published_at
+          ? new Date(release.published_at).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })
+          : '--';
+
+        btn.href = apk.browser_download_url;
+        btn.classList.remove('hidden');
+        versionEl.textContent = 'Version: ' + (release.tag_name || 'v1.0.0');
+        sizeEl.textContent = 'APK Size: ' + sizeMb;
+        dateEl.textContent = 'Released: ' + published;
+        meta.classList.remove('hidden');
+
+        btn.addEventListener('click', function () {
+          postBanner.classList.remove('hidden');
+          installSection.classList.add('install-highlight');
+          setTimeout(() => {
+            installSection.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          }, 350);
+        });
+      } catch (e) {
+        unavail.classList.remove('hidden');
+      }
+    })();
+  </script>
 </body>
 </html>
