@@ -7,18 +7,26 @@
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 
-  <title>MediCare – Free Smart Medicine Reminder App</title>
-  <meta name="description" content="MediCare helps you manage medicine schedules, organize reminders and track your daily medication routine.">
-  <meta name="keywords" content="MediCare, medicine reminder, pill reminder, medication tracker, free medicine app, Android APK">
+  <title>MediCare – Smart Medicine Reminder App</title>
+  <meta name="description" content="MediCare helps you remember your medicines with smart reminders, medicine scanning, schedules, and family support. Download the Android app for free.">
+  <meta name="keywords" content="medicine reminder app, smart medicine reminder, tablet reminder, medication schedule, medicine tracker, MediCare app">
   <meta name="robots" content="index, follow">
   <link rel="canonical" href="https://medicare-app.cloud.run/">
 
   <!-- Open Graph / Social Metadata -->
   <meta property="og:type" content="website">
-  <meta property="og:title" content="MediCare – Free Smart Medicine Reminder App">
-  <meta property="og:description" content="Manage medicine schedules, receive reminders and organize your medication routine using MediCare.">
+  <meta property="og:site_name" content="MediCare">
+  <meta property="og:title" content="MediCare – Smart Medicine Reminder App">
+  <meta property="og:description" content="MediCare helps you remember your medicines with smart reminders, medicine scanning, schedules, and family support. Download the Android app for free.">
   <meta property="og:url" content="https://medicare-app.cloud.run/">
   <meta property="og:image" content="https://medicare-app.cloud.run/icons/Icon-512.png">
+  <meta property="og:image:alt" content="MediCare Smart Medicine Reminder App Logo">
+
+  <!-- Twitter Card -->
+  <meta name="twitter:card" content="summary">
+  <meta name="twitter:title" content="MediCare – Smart Medicine Reminder App">
+  <meta name="twitter:description" content="MediCare helps you remember your medicines with smart reminders, medicine scanning, schedules, and family support.">
+  <meta name="twitter:image" content="https://medicare-app.cloud.run/icons/Icon-512.png">
 
   <!-- iOS & PWA meta tags -->
   <meta name="mobile-web-app-capable" content="yes">
@@ -28,14 +36,41 @@
 
   <link rel="icon" type="image/png" href="favicon.png">
   <link rel="manifest" href="manifest.json">
+
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "MediCare – Smart Medicine Reminder App",
+    "operatingSystem": "Android, Web",
+    "applicationCategory": "HealthApplication",
+    "description": "MediCare helps you remember your medicines with smart reminders, medicine scanning, schedules, and family support.",
+    "url": "https://medicare-app.cloud.run/",
+    "downloadUrl": "https://medicare-app.cloud.run/download.html",
+    "offers": {
+      "@type": "Offer",
+      "price": "0",
+      "priceCurrency": "USD"
+    }
+  }
+  </script>
 </head>
 <body>
   <noscript>
-    <h1>MediCare – Free Smart Medicine Reminder App</h1>
-    <p>Never Forget Your Medicines Again. Manage medicine schedules, receive reminders and organize your medication routine using MediCare.</p>
-    <p><a href="/download.html">Download MediCare for Android</a> | <a href="/privacy.html">Privacy Policy</a></p>
+    <main>
+      <h1>MediCare – Smart Medicine Reminder App</h1>
+      <p>MediCare helps you remember your medicines with smart reminders, medicine scanning, schedules, and family support. Download the Android app for free.</p>
+      <nav>
+        <a href="/features.html">Features</a> |
+        <a href="/how-it-works.html">How MediCare Works</a> |
+        <a href="/download.html">Download MediCare APK</a> |
+        <a href="/about.html">About MediCare</a> |
+        <a href="/privacy.html">Privacy Policy</a> |
+        <a href="/contact.html">Contact</a>
+      </nav>
+    </main>
   </noscript>
-  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
   <script>
     window.medicareRunOcr = async function(dataUrl) {
       if (!window.Tesseract) {
