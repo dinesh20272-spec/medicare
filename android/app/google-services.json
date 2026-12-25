@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "154444889491",
+    "project_id": "ascendant-firmament-t4flp",
+    "storage_bucket": "ascendant-firmament-t4flp.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:154444889491:android:148a0799393521da77fc66",
+        "android_client_info": {
+          "package_name": "com.medicare.app.medicare"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBJbTNT0HMb2qvwcxyEai3EicRS_idbiHU"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

@@ -1,0 +1,701 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:intl/intl.dart';
+import 'package:speech_to_text/speech_to_text.dart';
+import 'package:uuid/uuid.dart';
+import '../../../app/providers/app_providers.dart';
+import '../../../app/theme/app_theme.dart';
+import '../../../core/services/ocr_service.dart';
+import '../../../core/services/voice_service.dart';
+import '../domain/medicine.dart';
+
+class AddMedicineScreen extends ConsumerStatefulWidget {
+  final Medicine? existingMedicine;
+
+  const AddMedicineScreen({super.key, this.existingMedicine});
+
+  @override
+  ConsumerState<AddMedicineScreen> createState() => _AddMedicineScreenState();
+}
+
+class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
+  final _formKey = GlobalKey<FormState>();
+  final _nameCtrl = TextEditingController();
+  final _descCtrl = TextEditingController();
+  final _strengthCtrl = TextEditingController();
+  final _notesCtrl = TextEditingController();
+  final _instructionsCtrl = TextEditingController();
+
+  int _entryTab = 0; // 0=Manual, 1=Camera, 2=Voice
+  String _entryMethod = 'manual';
+  DateTime _startDate = DateTime.now();
+  DateTime? _endDate;
+  bool _isOngoing = true;
+  List<String> _reminderTimes = ['08:00'];
+  String _repeatFrequency = 'daily';
+  List<int> _selectedDays = [1, 2, 3, 4, 5, 6, 7];
+  bool _saving = false;
+
+  // OCR state
+  bool _scanning = false;
+  OcrScanResult? _ocrResult;
+
+  // Voice state
+  bool _listening = false;
+  String _recognizedSpeech = '';
+  String? _voiceError;
+  List<LocaleName> _locales = [];
+  String? _selectedLocaleId;
+
+  @override
+  void initState() {
+    super.initState();
+    final med = widget.existingMedicine;
+    if (med != null) {
+      _nameCtrl.text = med.name;
+      _descCtrl.text = med.description ?? '';
+      _strengthCtrl.text = med.strength ?? '';
+      _notesCtrl.text = med.notes ?? '';
+      _instructionsCtrl.text = med.prescribedInstructions ?? '';
+      _startDate = med.startDate;
+      _endDate = med.endDate;
+      _isOngoing = med.isOngoing;
+      _reminderTimes = List<String>.from(med.reminderTimes);
+      _repeatFrequency = med.repeatFrequency;
+      _selectedDays = List<int>.from(med.selectedDays);
+      _entryMethod = med.entryMethod;
+    }
+    _loadVoiceLocales();
+  }
+
+  Future<void> _loadVoiceLocales() async {
+    final locales = await VoiceService.instance.getLocales();
+    if (mounted && locales.isNotEmpty) {
+      setState(() {
+        _locales = locales;
+        _selectedLocaleId = locales.first.localeId;
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    _descCtrl.dispose();
+    _strengthCtrl.dispose();
+    _notesCtrl.dispose();
+    _instructionsCtrl.dispose();
+    VoiceService.instance.stopListening();
+    super.dispose();
+  }
+
+  Future<void> _runScan(ImageSource source) async {
+    setState(() {
+      _scanning = true;
+      _ocrResult = null;
+    });
+    final res = await OcrService.instance.scanMedicineLabel(source: source);
+    if (!mounted) return;
+    setState(() {
+      _scanning = false;
+      _ocrResult = res;
+      _entryMethod = 'camera';
+    });
+  }
+
+  Future<void> _toggleVoice() async {
+    if (_listening) {
+      await VoiceService.instance.stopListening();
+      if (mounted) setState(() => _listening = false);
+      return;
+    }
+    setState(() {
+      _listening = true;
+      _voiceError = null;
+      _recognizedSpeech = '';
+    });
+    await VoiceService.instance.startListening(
+      localeId: _selectedLocaleId,
+      onResult: (text, isFinal) {
+        if (!mounted) return;
+        setState(() {
+          _recognizedSpeech = text;
+          _entryMethod = 'voice';
+          if (isFinal) _listening = false;
+        });
+      },
+      onError: (err) {
+        if (!mounted) return;
+        setState(() {
+          _voiceError = err;
+          _listening = false;
+        });
+      },
+    );
+  }
+
+  Future<void> _addTime() async {
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: const TimeOfDay(hour: 9, minute: 0),
+    );
+    if (picked == null) return;
+    final formatted =
+        '${picked.hour.toString().padLeft(2, '0')}:${picked.minute.toString().padLeft(2, '0')}';
+    if (!_reminderTimes.contains(formatted)) {
+      setState(() {
+        _reminderTimes.add(formatted);
+        _reminderTimes.sort();
+      });
+    }
+  }
+
+  Future<void> _pickDate({required bool isStart}) async {
+    final initial = isStart ? _startDate : (_endDate ?? _startDate);
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: initial,
+      firstDate: DateTime(2020),
+      lastDate: DateTime(2035),
+    );
+    if (picked == null) return;
+    setState(() {
+      if (isStart) {
+        _startDate = picked;
+      } else {
+        _endDate = picked;
+      }
+    });
+  }
+
+  Future<void> _save() async {
+    if (!_formKey.currentState!.validate()) return;
+    if (_reminderTimes.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Please add at least one reminder time.')),
+      );
+      return;
+    }
+
+    if (_entryMethod == 'camera' || _entryMethod == 'voice') {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Verify Medicine Name'),
+          content: Text(
+            'Please confirm that "${_nameCtrl.text.trim()}" matches your prescription or medicine label before saving.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Edit'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Confirm & Save'),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true) return;
+    }
+
+    final user = ref.read(authStateProvider).value;
+    if (user == null) return;
+    setState(() => _saving = true);
+
+    try {
+      final existing = widget.existingMedicine;
+      final med = Medicine(
+        id: existing?.id ?? const Uuid().v4(),
+        ownerId: user.uid,
+        name: _nameCtrl.text.trim(),
+        description:
+            _descCtrl.text.trim().isEmpty ? null : _descCtrl.text.trim(),
+        strength:
+            _strengthCtrl.text.trim().isEmpty ? null : _strengthCtrl.text.trim(),
+        notes: _notesCtrl.text.trim().isEmpty ? null : _notesCtrl.text.trim(),
+        prescribedInstructions: _instructionsCtrl.text.trim().isEmpty
+            ? null
+            : _instructionsCtrl.text.trim(),
+        startDate: _startDate,
+        endDate: _isOngoing ? null : _endDate,
+        isOngoing: _isOngoing,
+        reminderTimes: _reminderTimes,
+        repeatFrequency: _repeatFrequency,
+        selectedDays: _selectedDays,
+        status: existing?.status ?? 'active',
+        entryMethod: _entryMethod,
+      );
+
+      await ref.read(medicineRepositoryProvider).saveMedicine(
+            user.uid,
+            med,
+            isNew: existing == null,
+          );
+
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(existing == null
+                ? 'Medicine saved and reminders scheduled.'
+                : 'Medicine schedule updated.'),
+          ),
+        );
+        context.pop();
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Failed to save medicine: $e')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isEdit = widget.existingMedicine != null;
+
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(isEdit ? 'Edit Medicine' : 'Add Medicine'),
+      ),
+      body: SingleChildScrollView(
+        padding: const EdgeInsets.all(20),
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 720),
+            child: Form(
+              key: _formKey,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (!isEdit) ...[
+                    SegmentedButton<int>(
+                      segments: const [
+                        ButtonSegment(
+                          value: 0,
+                          icon: Icon(Icons.edit_note_rounded),
+                          label: Text('Manual'),
+                        ),
+                        ButtonSegment(
+                          value: 1,
+                          icon: Icon(Icons.camera_alt_outlined),
+                          label: Text('Scan Label'),
+                        ),
+                        ButtonSegment(
+                          value: 2,
+                          icon: Icon(Icons.mic_none_rounded),
+                          label: Text('Voice'),
+                        ),
+                      ],
+                      selected: {_entryTab},
+                      onSelectionChanged: (set) {
+                        setState(() => _entryTab = set.first);
+                      },
+                    ),
+                    const SizedBox(height: 16),
+                    if (_entryTab == 1) _buildCameraSection(),
+                    if (_entryTab == 2) _buildVoiceSection(),
+                  ],
+                  Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(20),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Text(
+                            'Medicine Details',
+                            style: Theme.of(context).textTheme.titleLarge,
+                          ),
+                          const SizedBox(height: 16),
+                          TextFormField(
+                            controller: _nameCtrl,
+                            textCapitalization: TextCapitalization.words,
+                            decoration: const InputDecoration(
+                              labelText: 'Medicine Name *',
+                              hintText: 'e.g. Metformin',
+                              prefixIcon: Icon(Icons.medication_outlined),
+                            ),
+                            validator: (v) {
+                              if (v == null || v.trim().isEmpty) {
+                                return 'Please enter the medicine name';
+                              }
+                              return null;
+                            },
+                          ),
+                          const SizedBox(height: 12),
+                          TextFormField(
+                            controller: _strengthCtrl,
+                            decoration: const InputDecoration(
+                              labelText: 'Strength (optional)',
+                              hintText: 'e.g. 500 mg',
+                              prefixIcon: Icon(Icons.science_outlined),
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                          TextFormField(
+                            controller: _descCtrl,
+                            decoration: const InputDecoration(
+                              labelText: 'Description (optional)',
+                              hintText: 'e.g. White oval tablet',
+                              prefixIcon: Icon(Icons.description_outlined),
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                          TextFormField(
+                            controller: _instructionsCtrl,
+                            maxLines: 2,
+                            decoration: const InputDecoration(
+                              labelText: 'Your Prescribed Instructions (optional)',
+                              hintText:
+                                  'Enter instructions from your doctor or label (e.g. After breakfast)',
+                              prefixIcon: Icon(Icons.assignment_outlined),
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                          TextFormField(
+                            controller: _notesCtrl,
+                            maxLines: 2,
+                            decoration: const InputDecoration(
+                              labelText: 'Personal Notes (optional)',
+                              prefixIcon: Icon(Icons.notes_rounded),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(20),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Text(
+                            'Reminder Schedule',
+                            style: Theme.of(context).textTheme.titleLarge,
+                          ),
+                          const SizedBox(height: 16),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: OutlinedButton.icon(
+                                  onPressed: () => _pickDate(isStart: true),
+                                  icon: const Icon(Icons.calendar_today),
+                                  label: Text(
+                                    'Start: ${DateFormat.yMMMd().format(_startDate)}',
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              if (!_isOngoing)
+                                Expanded(
+                                  child: OutlinedButton.icon(
+                                    onPressed: () => _pickDate(isStart: false),
+                                    icon: const Icon(Icons.event),
+                                    label: Text(
+                                      _endDate == null
+                                          ? 'Pick End Date'
+                                          : 'End: ${DateFormat.yMMMd().format(_endDate!)}',
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                          SwitchListTile(
+                            contentPadding: EdgeInsets.zero,
+                            title: const Text('Ongoing schedule (no end date)'),
+                            value: _isOngoing,
+                            onChanged: (v) => setState(() => _isOngoing = v),
+                          ),
+                          const Divider(),
+                          const SizedBox(height: 8),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Text(
+                                'Reminder Times',
+                                style: Theme.of(context).textTheme.titleMedium,
+                              ),
+                              TextButton.icon(
+                                onPressed: _addTime,
+                                icon: const Icon(Icons.add_alarm_rounded),
+                                label: const Text('Add Time'),
+                              ),
+                            ],
+                          ),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: _reminderTimes.map((t) {
+                              return InputChip(
+                                label: Text(t),
+                                onDeleted: _reminderTimes.length > 1
+                                    ? () => setState(
+                                        () => _reminderTimes.remove(t))
+                                    : null,
+                              );
+                            }).toList(),
+                          ),
+                          const SizedBox(height: 16),
+                          DropdownButtonFormField<String>(
+                            initialValue: _repeatFrequency,
+                            decoration: const InputDecoration(
+                              labelText: 'Repeat Frequency',
+                              prefixIcon: Icon(Icons.repeat_rounded),
+                            ),
+                            items: const [
+                              DropdownMenuItem(
+                                value: 'daily',
+                                child: Text('Every Day'),
+                              ),
+                              DropdownMenuItem(
+                                value: 'specific_days',
+                                child: Text('Specific Days of Week'),
+                              ),
+                              DropdownMenuItem(
+                                value: 'every_other_day',
+                                child: Text('Every Other Day'),
+                              ),
+                            ],
+                            onChanged: (v) {
+                              if (v != null) {
+                                setState(() => _repeatFrequency = v);
+                              }
+                            },
+                          ),
+                          if (_repeatFrequency == 'specific_days') ...[
+                            const SizedBox(height: 12),
+                            Wrap(
+                              spacing: 6,
+                              children: [
+                                for (final entry in const {
+                                  1: 'Mon',
+                                  2: 'Tue',
+                                  3: 'Wed',
+                                  4: 'Thu',
+                                  5: 'Fri',
+                                  6: 'Sat',
+                                  7: 'Sun',
+                                }.entries)
+                                  FilterChip(
+                                    label: Text(entry.value),
+                                    selected:
+                                        _selectedDays.contains(entry.key),
+                                    onSelected: (sel) {
+                                      setState(() {
+                                        if (sel) {
+                                          _selectedDays.add(entry.key);
+                                          _selectedDays.sort();
+                                        } else if (_selectedDays.length > 1) {
+                                          _selectedDays.remove(entry.key);
+                                        }
+                                      });
+                                    },
+                                  ),
+                              ],
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+                  FilledButton.icon(
+                    onPressed: _saving ? null : _save,
+                    icon: const Icon(Icons.save_rounded),
+                    label: Text(
+                        _saving ? 'Saving...' : 'Save Medicine & Schedule'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCameraSection() {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 16),
+      child: Card(
+        child: Padding(
+          padding: const EdgeInsets.all(18),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'Scan Medicine Package Label',
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+              const SizedBox(height: 6),
+              const Text(
+                'Capture the back or front of your medicine package. Always verify the detected name before saving.',
+              ),
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 10,
+                runSpacing: 10,
+                children: [
+                  FilledButton.icon(
+                    onPressed: _scanning
+                        ? null
+                        : () => _runScan(ImageSource.camera),
+                    icon: const Icon(Icons.camera_alt_rounded),
+                    label: const Text('Open Camera'),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: _scanning
+                        ? null
+                        : () => _runScan(ImageSource.gallery),
+                    icon: const Icon(Icons.photo_library_outlined),
+                    label: const Text('Choose Photo'),
+                  ),
+                ],
+              ),
+              if (_scanning) ...[
+                const SizedBox(height: 16),
+                const Center(child: CircularProgressIndicator()),
+              ],
+              if (_ocrResult != null) ...[
+                const SizedBox(height: 14),
+                if (_ocrResult!.errorMessage != null)
+                  Text(
+                    _ocrResult!.errorMessage!,
+                    style: const TextStyle(color: AppTheme.warningAmber),
+                  ),
+                if (_ocrResult!.candidateNames.isNotEmpty) ...[
+                  const Text(
+                    'Tap a detected line to fill the Medicine Name:',
+                    style: TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: _ocrResult!.candidateNames.map((name) {
+                      return ActionChip(
+                        label: Text(name),
+                        onPressed: () {
+                          setState(() {
+                            _nameCtrl.text = name;
+                            _entryMethod = 'camera';
+                          });
+                        },
+                      );
+                    }).toList(),
+                  ),
+                ],
+                if (_ocrResult!.rawText.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  ExpansionTile(
+                    title: const Text('Full Detected Text'),
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.all(8),
+                        child: SelectableText(_ocrResult!.rawText),
+                      ),
+                    ],
+                  ),
+                ],
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildVoiceSection() {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 16),
+      child: Card(
+        child: Padding(
+          padding: const EdgeInsets.all(18),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'Voice Medicine Entry',
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+              const SizedBox(height: 8),
+              if (_locales.isNotEmpty)
+                DropdownButtonFormField<String>(
+                  initialValue: _selectedLocaleId,
+                  decoration: const InputDecoration(
+                    labelText: 'Speech Language',
+                    prefixIcon: Icon(Icons.translate_rounded),
+                  ),
+                  items: _locales
+                      .take(25)
+                      .map((loc) => DropdownMenuItem(
+                            value: loc.localeId,
+                            child: Text(loc.name),
+                          ))
+                      .toList(),
+                  onChanged: (v) => setState(() => _selectedLocaleId = v),
+                ),
+              const SizedBox(height: 12),
+              FilledButton.icon(
+                onPressed: _toggleVoice,
+                style: FilledButton.styleFrom(
+                  backgroundColor:
+                      _listening ? AppTheme.dangerRed : AppTheme.primaryTeal,
+                ),
+                icon: Icon(_listening ? Icons.stop_rounded : Icons.mic_rounded),
+                label: Text(_listening
+                    ? 'Stop Listening'
+                    : 'Tap Microphone & Speak Medicine Name'),
+              ),
+              if (_voiceError != null) ...[
+                const SizedBox(height: 10),
+                Text(
+                  _voiceError!,
+                  style: const TextStyle(color: AppTheme.warningAmber),
+                ),
+              ],
+              if (_recognizedSpeech.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: AppTheme.primaryTeal.withValues(alpha: 0.08),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'Recognized: "$_recognizedSpeech"',
+                          style: const TextStyle(fontWeight: FontWeight.w600),
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: () {
+                          setState(() {
+                            _nameCtrl.text = _recognizedSpeech;
+                            _entryMethod = 'voice';
+                          });
+                        },
+                        child: const Text('Use Name'),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

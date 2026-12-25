@@ -1,0 +1,95 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import '../../core/widgets/responsive_shell.dart';
+import '../../features/auth/presentation/auth_screen.dart';
+import '../../features/dashboard/presentation/dashboard_screen.dart';
+import '../../features/family_care/presentation/family_care_screen.dart';
+import '../../features/medicines/domain/medicine.dart';
+import '../../features/medicines/presentation/add_medicine_screen.dart';
+import '../../features/medicines/presentation/medicine_list_screen.dart';
+import '../../features/onboarding/presentation/onboarding_screen.dart';
+import '../../features/reminders/presentation/history_screen.dart';
+import '../../features/settings/presentation/settings_screen.dart';
+import '../providers/app_providers.dart';
+
+final routerProvider = Provider<GoRouter>((ref) {
+  final authState = ref.watch(authStateProvider);
+  final profileState = ref.watch(userProfileProvider);
+
+  return GoRouter(
+    initialLocation: '/dashboard',
+    redirect: (context, state) {
+      if (authState.isLoading) return null;
+      final user = authState.value;
+      final loc = state.matchedLocation;
+
+      if (user == null) {
+        return loc == '/auth' ? null : '/auth';
+      }
+
+      if (profileState.isLoading) return null;
+      final profile = profileState.value;
+      final onboarded = profile?.onboardingCompleted ?? false;
+
+      if (!onboarded && loc != '/onboarding') {
+        return '/onboarding';
+      }
+      if (onboarded && (loc == '/auth' || loc == '/onboarding')) {
+        return '/dashboard';
+      }
+      if (loc == '/auth') {
+        return onboarded ? '/dashboard' : '/onboarding';
+      }
+      return null;
+    },
+    routes: [
+      GoRoute(
+        path: '/auth',
+        builder: (context, state) => const AuthScreen(),
+      ),
+      GoRoute(
+        path: '/onboarding',
+        builder: (context, state) => const OnboardingScreen(),
+      ),
+      GoRoute(
+        path: '/medicines/add',
+        builder: (context, state) => const AddMedicineScreen(),
+      ),
+      GoRoute(
+        path: '/medicines/edit',
+        builder: (context, state) {
+          final med = state.extra as Medicine?;
+          return AddMedicineScreen(existingMedicine: med);
+        },
+      ),
+      ShellRoute(
+        builder: (context, state, child) => ResponsiveShell(
+          currentLocation: state.matchedLocation,
+          child: child,
+        ),
+        routes: [
+          GoRoute(
+            path: '/dashboard',
+            builder: (context, state) => const DashboardScreen(),
+          ),
+          GoRoute(
+            path: '/medicines',
+            builder: (context, state) => const MedicineListScreen(),
+          ),
+          GoRoute(
+            path: '/history',
+            builder: (context, state) => const HistoryScreen(),
+          ),
+          GoRoute(
+            path: '/family',
+            builder: (context, state) => const FamilyCareScreen(),
+          ),
+          GoRoute(
+            path: '/settings',
+            builder: (context, state) => const SettingsScreen(),
+          ),
+        ],
+      ),
+    ],
+  );
+});

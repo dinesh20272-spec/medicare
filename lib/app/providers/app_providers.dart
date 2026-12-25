@@ -1,0 +1,132 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../firebase_options.dart';
+import '../../features/auth/data/auth_repository.dart';
+import '../../features/auth/domain/user_profile.dart';
+import '../../features/medicines/data/medicine_repository.dart';
+import '../../features/medicines/domain/medicine.dart';
+import '../../features/reminders/domain/reminder_log.dart';
+import '../../features/family_care/data/family_care_repository.dart';
+import '../../features/family_care/domain/care_link.dart';
+
+final firebaseAuthProvider = Provider<FirebaseAuth>((ref) {
+  return FirebaseAuth.instance;
+});
+
+final firestoreProvider = Provider<FirebaseFirestore>((ref) {
+  return FirebaseFirestore.instanceFor(
+    app: Firebase.app(),
+    databaseId: DefaultFirebaseOptions.firestoreDatabaseId,
+  );
+});
+
+final authRepositoryProvider = Provider<AuthRepository>((ref) {
+  return AuthRepository(
+    auth: ref.watch(firebaseAuthProvider),
+    firestore: ref.watch(firestoreProvider),
+  );
+});
+
+final medicineRepositoryProvider = Provider<MedicineRepository>((ref) {
+  return MedicineRepository(firestore: ref.watch(firestoreProvider));
+});
+
+final familyCareRepositoryProvider = Provider<FamilyCareRepository>((ref) {
+  return FamilyCareRepository(firestore: ref.watch(firestoreProvider));
+});
+
+final authStateProvider = StreamProvider<User?>((ref) {
+  return ref.watch(authRepositoryProvider).authStateChanges();
+});
+
+final userProfileProvider = StreamProvider<UserProfile?>((ref) {
+  final user = ref.watch(authStateProvider).value;
+  if (user == null) return Stream.value(null);
+  return ref.watch(authRepositoryProvider).watchProfile(user.uid);
+});
+
+final medicinesProvider = StreamProvider<List<Medicine>>((ref) {
+  final user = ref.watch(authStateProvider).value;
+  if (user == null) return Stream.value(const []);
+  return ref.watch(medicineRepositoryProvider).watchMedicines(user.uid);
+});
+
+final reminderLogsProvider = StreamProvider<List<ReminderLog>>((ref) {
+  final user = ref.watch(authStateProvider).value;
+  if (user == null) return Stream.value(const []);
+  return ref.watch(medicineRepositoryProvider).watchReminderLogs(user.uid);
+});
+
+final todayRemindersProvider = Provider<List<TodayReminderItem>>((ref) {
+  final medicines = ref.watch(medicinesProvider).value ?? const [];
+  final logs = ref.watch(reminderLogsProvider).value ?? const [];
+
+  final now = DateTime.now();
+  final dateKey =
+      '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+
+  final logById = {for (final l in logs) l.id: l};
+  final items = <TodayReminderItem>[];
+
+  for (final med in medicines) {
+    if (med.status != 'active') continue;
+    if (!med.isScheduledOnDate(now)) continue;
+
+    for (final timeStr in med.reminderTimes) {
+      final parts = timeStr.split(':');
+      if (parts.length != 2) continue;
+      final hour = int.tryParse(parts[0]) ?? 8;
+      final minute = int.tryParse(parts[1]) ?? 0;
+      final scheduledTime =
+          DateTime(now.year, now.month, now.day, hour, minute);
+      final logId = '${med.id}_${dateKey}_${timeStr.replaceAll(':', '')}';
+      final existing = logById[logId];
+
+      items.add(TodayReminderItem(
+        logId: logId,
+        medicineId: med.id,
+        medicineName: med.name,
+        strength: med.strength,
+        instructions: med.prescribedInstructions,
+        timeSlot: timeStr,
+        scheduledTime: scheduledTime,
+        status: existing?.status ?? 'pending',
+      ));
+    }
+  }
+
+  items.sort((a, b) => a.scheduledTime.compareTo(b.scheduledTime));
+  return items;
+});
+
+final sentCareLinksProvider = StreamProvider<List<CareLink>>((ref) {
+  final user = ref.watch(authStateProvider).value;
+  if (user == null) return Stream.value(const []);
+  return ref.watch(familyCareRepositoryProvider).watchSentInvites(user.uid);
+});
+
+final receivedCareLinksProvider = StreamProvider<List<CareLink>>((ref) {
+  final user = ref.watch(authStateProvider).value;
+  final email = user?.email;
+  if (user == null || email == null) return Stream.value(const []);
+  return ref.watch(familyCareRepositoryProvider).watchReceivedLinks(email);
+});
+
+final themeModeProvider = Provider<ThemeMode>((ref) {
+  final profile = ref.watch(userProfileProvider).value;
+  switch (profile?.themeMode) {
+    case 'light':
+      return ThemeMode.light;
+    case 'dark':
+      return ThemeMode.dark;
+    default:
+      return ThemeMode.system;
+  }
+});
+
+final largeTextProvider = Provider<bool>((ref) {
+  return ref.watch(userProfileProvider).value?.largeTextMode ?? false;
+});

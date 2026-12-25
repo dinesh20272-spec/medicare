@@ -1,0 +1,212 @@
+rules_version = '2';
+
+// Assumed Data Model:
+//   /users/{userId}: uid (string), email (string), displayName (string), language (string), timezone (string), notificationsEnabled (bool), onboardingCompleted (bool), themeMode (string), largeTextMode (bool), createdAt/updatedAt (timestamp)
+//   /users/{userId}/medicines/{medicineId}: id, ownerId, name, description, strength, notes, prescribedInstructions, startDate, endDate, isOngoing, reminderTimes, repeatFrequency, selectedDays, status, entryMethod, createdAt, updatedAt
+//   /users/{userId}/reminders/{reminderId}: id, ownerId, medicineId, medicineName, medicineStrength, scheduledDateKey, timeSlot, scheduledTime, status, actionTime, notes, updatedAt
+//   /users/{userId}/settings/{settingId}: language, timezone, notificationsEnabled, themeMode, largeTextMode, updatedAt
+//   /users/{userId}/caregivers/{caregiverUid}: caregiverUid, caregiverEmail, permission, linkId, createdAt
+//   /care_links/{linkId}: id, patientUid, patientName, patientEmail, caregiverEmail, caregiverUid, permission, status, createdAt, updatedAt
+// Access Matrix:
+//   /users/{userId}: owner only (get, create, update, delete; no list)
+//   /users/{userId}/medicines/{medicineId}: owner full CRUD; active caregiver get/list
+//   /users/{userId}/reminders/{reminderId}: owner full CRUD; active caregiver get/list; manage_reminders caregiver create/update
+//   /users/{userId}/settings/{settingId}: owner only
+//   /users/{userId}/caregivers/{caregiverUid}: owner read/delete; invited caregiver create only when care_link is active, matches caregiverUid, verified email, and exact permission
+//   /care_links/{linkId}: patient (patientUid == uid) or invited caregiver (verified email match or caregiverUid == uid)
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isValidEmail(email) {
+      return email is string && email.size() <= 320 && email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+[.][a-zA-Z]{2,}$");
+    }
+
+    function isOptionalTimestamp(data, field) {
+      return data.get(field, null) == null || data[field] is timestamp;
+    }
+
+    function isCaregiver(userId) {
+      return isAuthenticated() && exists(/databases/$(database)/documents/users/$(userId)/caregivers/$(request.auth.uid));
+    }
+
+    function canCaregiverManage(userId) {
+      return isCaregiver(userId) && get(/databases/$(database)/documents/users/$(userId)/caregivers/$(request.auth.uid)).data.permission == 'manage_reminders';
+    }
+
+    function isValidUserProfile(data) {
+      return hasRequiredFields(['uid', 'email', 'onboardingCompleted'])
+        && hasOnlyAllowedFields(['uid', 'email', 'displayName', 'language', 'timezone', 'notificationsEnabled', 'onboardingCompleted', 'themeMode', 'largeTextMode', 'createdAt', 'updatedAt'])
+        && data.uid is string && data.uid.size() <= 128
+        && data.email is string && data.email.size() <= 320
+        && data.get('displayName', '') is string && data.get('displayName', '').size() <= 120
+        && data.get('language', 'English') is string && data.get('language', 'English').size() <= 40
+        && data.get('timezone', 'UTC') is string && data.get('timezone', 'UTC').size() <= 80
+        && data.get('notificationsEnabled', true) is bool
+        && data.onboardingCompleted is bool
+        && data.get('themeMode', 'system') in ['system', 'light', 'dark']
+        && data.get('largeTextMode', false) is bool
+        && isOptionalTimestamp(data, 'createdAt')
+        && isOptionalTimestamp(data, 'updatedAt');
+    }
+
+    function isValidMedicine(data) {
+      return hasRequiredFields(['id', 'ownerId', 'name', 'startDate', 'isOngoing', 'reminderTimes', 'repeatFrequency', 'status'])
+        && hasOnlyAllowedFields(['id', 'ownerId', 'name', 'description', 'strength', 'notes', 'prescribedInstructions', 'startDate', 'endDate', 'isOngoing', 'reminderTimes', 'repeatFrequency', 'selectedDays', 'status', 'entryMethod', 'createdAt', 'updatedAt'])
+        && data.id is string && data.id.size() <= 128
+        && data.ownerId is string && data.ownerId.size() <= 128
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 150
+        && (data.get('description', null) == null || (data.description is string && data.description.size() <= 500))
+        && (data.get('strength', null) == null || (data.strength is string && data.strength.size() <= 100))
+        && (data.get('notes', null) == null || (data.notes is string && data.notes.size() <= 1000))
+        && (data.get('prescribedInstructions', null) == null || (data.prescribedInstructions is string && data.prescribedInstructions.size() <= 1000))
+        && data.startDate is timestamp
+        && (data.get('endDate', null) == null || data.endDate is timestamp)
+        && data.isOngoing is bool
+        && data.reminderTimes is list && data.reminderTimes.size() >= 1 && data.reminderTimes.size() <= 24
+        && data.repeatFrequency in ['daily', 'specific_days', 'every_other_day']
+        && data.get('selectedDays', []) is list && data.get('selectedDays', []).size() <= 7
+        && data.status in ['active', 'paused', 'completed']
+        && data.get('entryMethod', 'manual') in ['manual', 'camera', 'voice']
+        && isOptionalTimestamp(data, 'createdAt')
+        && isOptionalTimestamp(data, 'updatedAt');
+    }
+
+    function isValidReminderLog(data) {
+      return hasRequiredFields(['id', 'ownerId', 'medicineId', 'medicineName', 'scheduledDateKey', 'timeSlot', 'scheduledTime', 'status'])
+        && hasOnlyAllowedFields(['id', 'ownerId', 'medicineId', 'medicineName', 'medicineStrength', 'scheduledDateKey', 'timeSlot', 'scheduledTime', 'status', 'actionTime', 'notes', 'updatedAt'])
+        && data.id is string && data.id.size() <= 200
+        && data.ownerId is string && data.ownerId.size() <= 128
+        && data.medicineId is string && data.medicineId.size() <= 128
+        && data.medicineName is string && data.medicineName.size() <= 150
+        && (data.get('medicineStrength', null) == null || (data.medicineStrength is string && data.medicineStrength.size() <= 100))
+        && data.scheduledDateKey is string && data.scheduledDateKey.size() == 10
+        && data.timeSlot is string && data.timeSlot.size() <= 10
+        && data.scheduledTime is timestamp
+        && data.status in ['pending', 'completed', 'skipped']
+        && isOptionalTimestamp(data, 'actionTime')
+        && (data.get('notes', null) == null || (data.notes is string && data.notes.size() <= 500))
+        && isOptionalTimestamp(data, 'updatedAt');
+    }
+
+    function isValidSettings(data) {
+      return hasOnlyAllowedFields(['language', 'timezone', 'notificationsEnabled', 'themeMode', 'largeTextMode', 'updatedAt'])
+        && data.get('language', 'English') is string && data.get('language', 'English').size() <= 40
+        && data.get('timezone', 'UTC') is string && data.get('timezone', 'UTC').size() <= 80
+        && data.get('notificationsEnabled', true) is bool
+        && data.get('themeMode', 'system') in ['system', 'light', 'dark']
+        && data.get('largeTextMode', false) is bool
+        && isOptionalTimestamp(data, 'updatedAt');
+    }
+
+    function isValidCaregiverDoc(data) {
+      return hasRequiredFields(['caregiverUid', 'caregiverEmail', 'permission', 'linkId'])
+        && hasOnlyAllowedFields(['caregiverUid', 'caregiverEmail', 'permission', 'linkId', 'createdAt'])
+        && data.caregiverUid is string && data.caregiverUid.size() <= 128
+        && isValidEmail(data.caregiverEmail)
+        && data.permission in ['view_only', 'manage_reminders']
+        && data.linkId is string && data.linkId.size() <= 256
+        && isOptionalTimestamp(data, 'createdAt');
+    }
+
+    function isValidCareLink(data) {
+      return hasRequiredFields(['id', 'patientUid', 'caregiverEmail', 'permission', 'status'])
+        && hasOnlyAllowedFields(['id', 'patientUid', 'patientName', 'patientEmail', 'caregiverEmail', 'caregiverUid', 'permission', 'status', 'createdAt', 'updatedAt'])
+        && data.id is string && data.id.size() <= 256
+        && data.patientUid is string && data.patientUid.size() <= 128
+        && data.get('patientName', '') is string && data.get('patientName', '').size() <= 150
+        && data.get('patientEmail', '') is string && data.get('patientEmail', '').size() <= 320
+        && isValidEmail(data.caregiverEmail)
+        && (data.get('caregiverUid', null) == null || (data.caregiverUid is string && data.caregiverUid.size() <= 128))
+        && data.permission in ['view_only', 'manage_reminders']
+        && data.status in ['pending', 'active', 'revoked']
+        && isOptionalTimestamp(data, 'createdAt')
+        && isOptionalTimestamp(data, 'updatedAt');
+    }
+
+    match /users/{userId} {
+      allow get: if isOwner(userId);
+      allow list: if false;
+      allow create: if isOwner(userId) && request.resource.data.uid == userId && isValidUserProfile(request.resource.data);
+      allow update: if isOwner(userId) && isValidUserProfile(request.resource.data) && areImmutableFieldsUnchanged(['uid', 'createdAt']);
+      allow delete: if isOwner(userId);
+
+      match /medicines/{medicineId} {
+        allow get, list: if isOwner(userId) || isCaregiver(userId);
+        allow create: if isOwner(userId) && request.resource.data.ownerId == userId && isValidMedicine(request.resource.data);
+        allow update: if isOwner(userId) && isValidMedicine(request.resource.data) && areImmutableFieldsUnchanged(['id', 'ownerId', 'createdAt']);
+        allow delete: if isOwner(userId);
+      }
+
+      match /reminders/{reminderId} {
+        allow get, list: if isOwner(userId) || isCaregiver(userId);
+        allow create: if (isOwner(userId) || canCaregiverManage(userId)) && request.resource.data.ownerId == userId && isValidReminderLog(request.resource.data);
+        allow update: if (isOwner(userId) || canCaregiverManage(userId)) && isValidReminderLog(request.resource.data) && areImmutableFieldsUnchanged(['id', 'ownerId', 'medicineId']);
+        allow delete: if isOwner(userId);
+      }
+
+      match /settings/{settingId} {
+        allow get, list, delete: if isOwner(userId);
+        allow create, update: if isOwner(userId) && isValidSettings(request.resource.data);
+      }
+
+      match /caregivers/{caregiverUid} {
+        allow get, list, delete: if isOwner(userId);
+        allow create: if isAuthenticated()
+          && request.auth.uid == caregiverUid
+          && request.resource.data.caregiverUid == request.auth.uid
+          && request.auth.token.email_verified == true
+          && isValidCaregiverDoc(request.resource.data)
+          && exists(/databases/$(database)/documents/care_links/$(request.resource.data.linkId))
+          && get(/databases/$(database)/documents/care_links/$(request.resource.data.linkId)).data.patientUid == userId
+          && get(/databases/$(database)/documents/care_links/$(request.resource.data.linkId)).data.status == 'active'
+          && get(/databases/$(database)/documents/care_links/$(request.resource.data.linkId)).data.get('caregiverUid', '') == request.auth.uid
+          && get(/databases/$(database)/documents/care_links/$(request.resource.data.linkId)).data.caregiverEmail == request.auth.token.email.lower()
+          && get(/databases/$(database)/documents/care_links/$(request.resource.data.linkId)).data.permission == request.resource.data.permission;
+      }
+    }
+
+    match /care_links/{linkId} {
+      allow get, list: if isAuthenticated()
+        && (resource.data.patientUid == request.auth.uid
+          || resource.data.get('caregiverUid', '') == request.auth.uid
+          || (request.auth.token.email_verified == true && resource.data.caregiverEmail == request.auth.token.email.lower()));
+
+      allow create: if isAuthenticated()
+        && request.resource.data.patientUid == request.auth.uid
+        && request.resource.data.status == 'pending'
+        && isValidCareLink(request.resource.data);
+
+      allow update: if isAuthenticated()
+        && isValidCareLink(request.resource.data)
+        && areImmutableFieldsUnchanged(['id', 'patientUid', 'caregiverEmail', 'permission', 'createdAt'])
+        && ((resource.data.patientUid == request.auth.uid && request.resource.data.status == 'revoked')
+          || (request.auth.token.email_verified == true
+            && resource.data.caregiverEmail == request.auth.token.email.lower()
+            && resource.data.status == 'pending'
+            && request.resource.data.status == 'active'
+            && request.resource.data.caregiverUid == request.auth.uid));
+
+      allow delete: if isAuthenticated() && resource.data.patientUid == request.auth.uid;
+    }
+  }
+}

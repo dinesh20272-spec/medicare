@@ -1,0 +1,112 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "User profile and preferences stored at /users/{userId}",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "email": { "type": "string" },
+        "displayName": { "type": "string" },
+        "language": { "type": "string" },
+        "timezone": { "type": "string" },
+        "notificationsEnabled": { "type": "boolean" },
+        "onboardingCompleted": { "type": "boolean" },
+        "themeMode": { "type": "string" },
+        "largeTextMode": { "type": "boolean" },
+        "createdAt": { "type": "string" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["uid", "email", "onboardingCompleted"]
+    },
+    "Medicine": {
+      "title": "Medicine",
+      "description": "User's medicine schedule stored at /users/{userId}/medicines/{medicineId}",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "ownerId": { "type": "string" },
+        "name": { "type": "string", "maxLength": 150 },
+        "description": { "type": "string", "maxLength": 500 },
+        "strength": { "type": "string", "maxLength": 100 },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "prescribedInstructions": { "type": "string", "maxLength": 1000 },
+        "startDate": { "type": "string" },
+        "endDate": { "type": "string" },
+        "isOngoing": { "type": "boolean" },
+        "reminderTimes": { "type": "array" },
+        "repeatFrequency": { "type": "string" },
+        "selectedDays": { "type": "array" },
+        "status": { "type": "string" },
+        "entryMethod": { "type": "string" },
+        "createdAt": { "type": "string" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["id", "ownerId", "name", "startDate", "isOngoing", "reminderTimes", "repeatFrequency", "status"]
+    },
+    "ReminderLog": {
+      "title": "ReminderLog",
+      "description": "Scheduled or logged medicine reminder at /users/{userId}/reminders/{reminderId}",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "ownerId": { "type": "string" },
+        "medicineId": { "type": "string" },
+        "medicineName": { "type": "string" },
+        "scheduledDateKey": { "type": "string" },
+        "timeSlot": { "type": "string" },
+        "scheduledTime": { "type": "string" },
+        "status": { "type": "string" },
+        "actionTime": { "type": "string" },
+        "notes": { "type": "string" },
+        "createdAt": { "type": "string" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["id", "ownerId", "medicineId", "medicineName", "scheduledDateKey", "timeSlot", "status"]
+    },
+    "CareLink": {
+      "title": "CareLink",
+      "description": "Caregiver invite and access link stored at /care_links/{linkId}",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "patientUid": { "type": "string" },
+        "patientName": { "type": "string" },
+        "patientEmail": { "type": "string" },
+        "caregiverEmail": { "type": "string" },
+        "caregiverUid": { "type": "string" },
+        "permission": { "type": "string" },
+        "status": { "type": "string" },
+        "createdAt": { "type": "string" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["id", "patientUid", "caregiverEmail", "permission", "status"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": "UserProfile",
+      "description": "User profile document"
+    },
+    "/users/{userId}/medicines/{medicineId}": {
+      "schema": "Medicine",
+      "description": "User medicines and schedules"
+    },
+    "/users/{userId}/reminders/{reminderId}": {
+      "schema": "ReminderLog",
+      "description": "User reminder logs and history"
+    },
+    "/users/{userId}/settings/{settingId}": {
+      "schema": "UserProfile",
+      "description": "User app settings"
+    },
+    "/users/{userId}/caregivers/{caregiverUid}": {
+      "schema": "CareLink",
+      "description": "Active caregiver permission marker for O(1) security rules"
+    },
+    "/care_links/{linkId}": {
+      "schema": "CareLink",
+      "description": "Family care invitations and permission links"
+    }
+  }
+}
