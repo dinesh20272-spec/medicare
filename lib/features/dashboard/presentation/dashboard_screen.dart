@@ -6,6 +6,7 @@ import 'package:intl/intl.dart';
 import '../../../app/providers/app_providers.dart';
 import '../../../app/theme/app_theme.dart';
 import '../../../core/constants/app_constants.dart';
+import '../../../core/utils/web_opener.dart';
 import '../../reminders/domain/reminder_log.dart';
 
 class DashboardScreen extends ConsumerWidget {
@@ -88,9 +89,26 @@ class DashboardScreen extends ConsumerWidget {
                           color: AppTheme.secondaryBlue),
                       const SizedBox(width: 12),
                       Expanded(
-                        child: Text(
-                          AppConstants.webNotificationNotice,
-                          style: Theme.of(context).textTheme.bodySmall,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              AppConstants.webNotificationNotice,
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
+                            const SizedBox(height: 6),
+                            TextButton.icon(
+                              style: TextButton.styleFrom(
+                                padding: EdgeInsets.zero,
+                                minimumSize: const Size(0, 32),
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              ),
+                              onPressed: () =>
+                                  openUrlInNewTab('/download.html'),
+                              icon: const Icon(Icons.android_rounded, size: 18),
+                              label: const Text('Download Android App (APK)'),
+                            ),
+                          ],
                         ),
                       ),
                     ],

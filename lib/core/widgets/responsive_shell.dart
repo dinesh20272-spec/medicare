@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -5,6 +6,7 @@ import 'package:intl/intl.dart';
 import '../../app/providers/app_providers.dart';
 import '../../app/theme/app_theme.dart';
 import '../constants/app_constants.dart';
+import '../utils/web_opener.dart';
 
 class ResponsiveShell extends ConsumerWidget {
   final Widget child;
@@ -240,6 +242,14 @@ class _DesktopSidebar extends StatelessWidget {
               ),
             ),
           const Spacer(),
+          if (kIsWeb) ...[
+            OutlinedButton.icon(
+              onPressed: () => openUrlInNewTab('/download.html'),
+              icon: const Icon(Icons.android_rounded, size: 18),
+              label: const Text('Download Android'),
+            ),
+            const SizedBox(height: 12),
+          ],
           Text(
             AppConstants.tagline,
             style: Theme.of(context).textTheme.bodySmall?.copyWith(
