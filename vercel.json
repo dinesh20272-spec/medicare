@@ -1,0 +1,10 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "outputDirectory": "build/web",
+  "rewrites": [
+    {
+      "source": "/((?!download\\.html|privacy\\.html|robots\\.txt|sitemap\\.xml|icons/.*|assets/.*|canvaskit/.*|favicon\\.png|manifest\\.json|flutter.*\\.js|main\\.dart\\.js|version\\.json).*)",
+      "destination": "/index.html"
+    }
+  ]
+}
