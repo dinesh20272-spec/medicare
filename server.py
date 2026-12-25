@@ -16,14 +16,29 @@ CANONICAL_REDIRECTS = {
 }
 
 
+class ThreadingHTTPServer(socketserver.ThreadingMixIn, socketserver.TCPServer):
+    allow_reuse_address = True
+    daemon_threads = True
+
+
 class SpaHandler(http.server.SimpleHTTPRequestHandler):
+    extensions_map = {
+        **http.server.SimpleHTTPRequestHandler.extensions_map,
+        ".xml": "application/xml; charset=utf-8",
+        ".txt": "text/plain; charset=utf-8",
+    }
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=WEB_DIR, **kwargs)
 
     def end_headers(self):
-        self.send_header("Cache-Control", "no-cache, no-store, must-revalidate")
-        self.send_header("Pragma", "no-cache")
-        self.send_header("Expires", "0")
+        clean = self.path.split("?", 1)[0]
+        if clean in ("/sitemap.xml", "/robots.txt"):
+            self.send_header("Cache-Control", "public, max-age=300")
+        else:
+            self.send_header("Cache-Control", "no-cache, no-store, must-revalidate")
+            self.send_header("Pragma", "no-cache")
+            self.send_header("Expires", "0")
         super().end_headers()
 
     def _check_redirect(self):
@@ -56,6 +71,6 @@ class SpaHandler(http.server.SimpleHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    with socketserver.TCPServer((HOST, PORT), SpaHandler) as httpd:
+    with ThreadingHTTPServer((HOST, PORT), SpaHandler) as httpd:
         print(f"Serving MediCare Web at http://{HOST}:{PORT}")
         httpd.serve_forever()
