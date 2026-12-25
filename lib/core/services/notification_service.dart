@@ -12,10 +12,12 @@ class NotificationService {
   final FlutterLocalNotificationsPlugin _plugin =
       FlutterLocalNotificationsPlugin();
   bool _initialized = false;
+  VoidCallback? onNotificationTap;
 
   Future<void> init() async {
     if (_initialized) return;
     tz.initializeTimeZones();
+    _configureLocalTimezone();
 
     if (kIsWeb) {
       _initialized = true;
@@ -25,8 +27,25 @@ class NotificationService {
     const androidSettings =
         AndroidInitializationSettings('@mipmap/ic_launcher');
     const initSettings = InitializationSettings(android: androidSettings);
-    await _plugin.initialize(settings: initSettings);
+    await _plugin.initialize(
+      settings: initSettings,
+      onDidReceiveNotificationResponse: (details) {
+        onNotificationTap?.call();
+      },
+    );
     _initialized = true;
+  }
+
+  void _configureLocalTimezone() {
+    try {
+      final offsetMs = DateTime.now().timeZoneOffset.inMilliseconds;
+      for (final loc in tz.timeZoneDatabase.locations.values) {
+        if (loc.currentTimeZone.offset == offsetMs) {
+          tz.setLocalLocation(loc);
+          return;
+        }
+      }
+    } catch (_) {}
   }
 
   Future<bool> requestPermission() async {
@@ -49,6 +68,14 @@ class NotificationService {
     await init();
     await _plugin.cancelAll();
 
+    final androidImpl = _plugin.resolvePlatformSpecificImplementation<
+        AndroidFlutterLocalNotificationsPlugin>();
+    final canExact =
+        await androidImpl?.canScheduleExactNotifications() ?? false;
+    final scheduleMode = canExact
+        ? AndroidScheduleMode.exactAllowWhileIdle
+        : AndroidScheduleMode.inexactAllowWhileIdle;
+
     final now = DateTime.now();
     for (final med in medicines) {
       if (med.status != 'active') continue;
@@ -64,7 +91,6 @@ class NotificationService {
         final hour = int.tryParse(parts[0]) ?? 9;
         final minute = int.tryParse(parts[1]) ?? 0;
 
-        // Schedule next 7 days of exact occurrences for this medicine time slot
         for (var dayOffset = 0; dayOffset < 7; dayOffset++) {
           final targetDate = DateTime(
             now.year,
@@ -99,7 +125,7 @@ class NotificationService {
             notificationDetails: const NotificationDetails(
               android: androidDetails,
             ),
-            androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+            androidScheduleMode: scheduleMode,
           );
         }
       }

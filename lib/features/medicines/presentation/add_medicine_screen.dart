@@ -27,6 +27,7 @@ class AddMedicineScreen extends ConsumerStatefulWidget {
 class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
   final _formKey = GlobalKey<FormState>();
   final _nameCtrl = TextEditingController();
+  final _genericCtrl = TextEditingController();
   final _descCtrl = TextEditingController();
   final _strengthCtrl = TextEditingController();
   final _notesCtrl = TextEditingController();
@@ -34,6 +35,7 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
 
   int _entryTab = 0; // 0=Manual, 1=Camera, 2=Voice
   String _entryMethod = 'manual';
+  String _medicineType = 'Tablet';
   DateTime _startDate = DateTime.now();
   DateTime? _endDate;
   bool _isOngoing = true;
@@ -41,6 +43,17 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
   String _repeatFrequency = 'daily';
   List<int> _selectedDays = [1, 2, 3, 4, 5, 6, 7];
   bool _saving = false;
+
+  static const List<String> _medicineTypes = [
+    'Tablet',
+    'Capsule',
+    'Syrup',
+    'Injection',
+    'Drops',
+    'Inhaler',
+    'Cream',
+    'Other',
+  ];
 
   // Verified scan state
   ScannedMedicineData? _verifiedScan;
@@ -80,17 +93,15 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
     _verifiedScan = verified;
     _entryMethod = 'camera';
     _nameCtrl.text = verified.brandName ?? '';
+    if (verified.genericName != null && verified.genericName!.isNotEmpty) {
+      _genericCtrl.text = verified.genericName!;
+    }
     if (verified.strength != null && verified.strength!.isNotEmpty) {
       _strengthCtrl.text = verified.strength!;
     }
-    final descParts = [
-      if (verified.genericName != null && verified.genericName!.isNotEmpty)
-        'Generic: ${verified.genericName}',
-      if (verified.dosageForm != null && verified.dosageForm!.isNotEmpty)
-        'Form: ${verified.dosageForm}',
-    ];
-    if (descParts.isNotEmpty) {
-      _descCtrl.text = descParts.join(' • ');
+    if (verified.dosageForm != null &&
+        _medicineTypes.contains(verified.dosageForm)) {
+      _medicineType = verified.dosageForm!;
     }
     final noteParts = [
       if (verified.manufacturer != null && verified.manufacturer!.isNotEmpty)
@@ -118,6 +129,7 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
   @override
   void dispose() {
     _nameCtrl.dispose();
+    _genericCtrl.dispose();
     _descCtrl.dispose();
     _strengthCtrl.dispose();
     _notesCtrl.dispose();
@@ -273,12 +285,17 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
 
     try {
       final existing = widget.existingMedicine;
+      final descParts = <String>[
+        if (_genericCtrl.text.trim().isNotEmpty)
+          'Generic: ${_genericCtrl.text.trim()}',
+        'Type: $_medicineType',
+        if (_descCtrl.text.trim().isNotEmpty) _descCtrl.text.trim(),
+      ];
       final med = Medicine(
         id: existing?.id ?? const Uuid().v4(),
         ownerId: user.uid,
         name: _nameCtrl.text.trim(),
-        description:
-            _descCtrl.text.trim().isEmpty ? null : _descCtrl.text.trim(),
+        description: descParts.join(' • '),
         strength:
             _strengthCtrl.text.trim().isEmpty ? null : _strengthCtrl.text.trim(),
         notes: _notesCtrl.text.trim().isEmpty ? null : _notesCtrl.text.trim(),
@@ -327,14 +344,16 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
     final isEdit = widget.existingMedicine != null;
 
     return Scaffold(
+      resizeToAvoidBottomInset: true,
       appBar: AppBar(
         title: Text(isEdit ? 'Edit Medicine' : 'Add Medicine'),
       ),
       body: SingleChildScrollView(
-        padding: const EdgeInsets.all(20),
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 40),
         child: Center(
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 720),
+            constraints: const BoxConstraints(maxWidth: 640),
             child: Form(
               key: _formKey,
               child: Column(
@@ -351,7 +370,7 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
                         ButtonSegment(
                           value: 1,
                           icon: Icon(Icons.camera_alt_outlined),
-                          label: Text('Scan Label'),
+                          label: Text('Scan'),
                         ),
                         ButtonSegment(
                           value: 2,
@@ -370,7 +389,7 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
                   ],
                   Card(
                     child: Padding(
-                      padding: const EdgeInsets.all(20),
+                      padding: const EdgeInsets.all(18),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
@@ -378,13 +397,14 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
                             'Medicine Details',
                             style: Theme.of(context).textTheme.titleLarge,
                           ),
-                          const SizedBox(height: 16),
+                          const SizedBox(height: 14),
                           TextFormField(
                             controller: _nameCtrl,
+                            textInputAction: TextInputAction.next,
                             textCapitalization: TextCapitalization.words,
                             decoration: const InputDecoration(
                               labelText: 'Medicine Name *',
-                              hintText: 'e.g. Metformin',
+                              hintText: 'e.g. Dolo 650',
                               prefixIcon: Icon(Icons.medication_outlined),
                             ),
                             validator: (v) {
@@ -396,30 +416,52 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
                           ),
                           const SizedBox(height: 12),
                           TextFormField(
-                            controller: _strengthCtrl,
+                            controller: _genericCtrl,
+                            textInputAction: TextInputAction.next,
+                            textCapitalization: TextCapitalization.words,
                             decoration: const InputDecoration(
-                              labelText: 'Strength (optional)',
-                              hintText: 'e.g. 500 mg',
-                              prefixIcon: Icon(Icons.science_outlined),
+                              labelText: 'Generic Name (optional)',
+                              hintText: 'e.g. Paracetamol',
+                              prefixIcon: Icon(Icons.biotech_outlined),
                             ),
                           ),
                           const SizedBox(height: 12),
                           TextFormField(
-                            controller: _descCtrl,
+                            controller: _strengthCtrl,
+                            textInputAction: TextInputAction.next,
                             decoration: const InputDecoration(
-                              labelText: 'Description (optional)',
-                              hintText: 'e.g. White oval tablet',
-                              prefixIcon: Icon(Icons.description_outlined),
+                              labelText: 'Strength (optional)',
+                              hintText: 'e.g. 650 mg',
+                              prefixIcon: Icon(Icons.science_outlined),
                             ),
+                          ),
+                          const SizedBox(height: 14),
+                          Text(
+                            'Medicine Type',
+                            style: Theme.of(context).textTheme.titleMedium,
+                          ),
+                          const SizedBox(height: 8),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 6,
+                            children: _medicineTypes.map((type) {
+                              return ChoiceChip(
+                                label: Text(type),
+                                selected: _medicineType == type,
+                                onSelected: (_) =>
+                                    setState(() => _medicineType = type),
+                              );
+                            }).toList(),
                           ),
                           const SizedBox(height: 12),
                           TextFormField(
                             controller: _instructionsCtrl,
+                            textInputAction: TextInputAction.next,
                             maxLines: 2,
                             decoration: const InputDecoration(
-                              labelText: 'Your Prescribed Instructions (optional)',
+                              labelText: 'Instructions (optional)',
                               hintText:
-                                  'Enter instructions from your doctor or label (e.g. After breakfast)',
+                                  'Enter instructions from your doctor or label (e.g. After food)',
                               prefixIcon: Icon(Icons.assignment_outlined),
                             ),
                           ),
@@ -428,7 +470,7 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
                             controller: _notesCtrl,
                             maxLines: 2,
                             decoration: const InputDecoration(
-                              labelText: 'Personal Notes (optional)',
+                              labelText: 'Notes (optional)',
                               prefixIcon: Icon(Icons.notes_rounded),
                             ),
                           ),
@@ -439,7 +481,7 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
                   const SizedBox(height: 16),
                   Card(
                     child: Padding(
-                      padding: const EdgeInsets.all(20),
+                      padding: const EdgeInsets.all(18),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
@@ -447,28 +489,64 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
                             'Reminder Schedule',
                             style: Theme.of(context).textTheme.titleLarge,
                           ),
-                          const SizedBox(height: 16),
+                          const SizedBox(height: 12),
+                          Text(
+                            'Quick Schedule (Morning / Afternoon / Evening)',
+                            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                                  fontWeight: FontWeight.w600,
+                                ),
+                          ),
+                          const SizedBox(height: 8),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 6,
+                            children: [
+                              for (final slot in const {
+                                'Morning (08:00)': '08:00',
+                                'Afternoon (13:00)': '13:00',
+                                'Evening (20:00)': '20:00',
+                              }.entries)
+                                FilterChip(
+                                  label: Text(slot.key),
+                                  selected: _reminderTimes.contains(slot.value),
+                                  onSelected: (sel) {
+                                    setState(() {
+                                      if (sel) {
+                                        if (!_reminderTimes
+                                            .contains(slot.value)) {
+                                          _reminderTimes.add(slot.value);
+                                          _reminderTimes.sort();
+                                        }
+                                      } else if (_reminderTimes.length > 1) {
+                                        _reminderTimes.remove(slot.value);
+                                      }
+                                    });
+                                  },
+                                ),
+                            ],
+                          ),
+                          const SizedBox(height: 14),
                           Row(
                             children: [
                               Expanded(
                                 child: OutlinedButton.icon(
                                   onPressed: () => _pickDate(isStart: true),
-                                  icon: const Icon(Icons.calendar_today),
+                                  icon: const Icon(Icons.calendar_today, size: 18),
                                   label: Text(
-                                    'Start: ${DateFormat.yMMMd().format(_startDate)}',
+                                    'Start: ${DateFormat.MMMd().format(_startDate)}',
                                   ),
                                 ),
                               ),
-                              const SizedBox(width: 12),
+                              const SizedBox(width: 10),
                               if (!_isOngoing)
                                 Expanded(
                                   child: OutlinedButton.icon(
                                     onPressed: () => _pickDate(isStart: false),
-                                    icon: const Icon(Icons.event),
+                                    icon: const Icon(Icons.event, size: 18),
                                     label: Text(
                                       _endDate == null
-                                          ? 'Pick End Date'
-                                          : 'End: ${DateFormat.yMMMd().format(_endDate!)}',
+                                          ? 'End Date'
+                                          : 'End: ${DateFormat.MMMd().format(_endDate!)}',
                                     ),
                                   ),
                                 ),
@@ -481,7 +559,7 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
                             onChanged: (v) => setState(() => _isOngoing = v),
                           ),
                           const Divider(),
-                          const SizedBox(height: 8),
+                          const SizedBox(height: 6),
                           Row(
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
@@ -492,7 +570,7 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
                               TextButton.icon(
                                 onPressed: _addTime,
                                 icon: const Icon(Icons.add_alarm_rounded),
-                                label: const Text('Add Time'),
+                                label: const Text('Custom Time'),
                               ),
                             ],
                           ),
