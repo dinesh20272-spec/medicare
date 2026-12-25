@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://medicare-web-154444889491.asia-east1.run.app/sitemap.xml
+Sitemap: https://medicare-app.cloud.run/sitemap.xml

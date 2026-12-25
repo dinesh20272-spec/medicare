@@ -2,9 +2,9 @@
 
 **MediCare** is a zero-cost, cross-platform Medicine Reminder application for **Android** and **Responsive Web** built with **Flutter**, **Riverpod**, **GoRouter**, **Firebase Authentication**, and **Cloud Firestore**.
 
-- **Live Website:** https://medicare-web-154444889491.asia-east1.run.app
-- **Download Page:** https://medicare-web-154444889491.asia-east1.run.app/download.html
-- **Privacy Policy:** https://medicare-web-154444889491.asia-east1.run.app/privacy.html
+- **Live Website:** https://medicare-app.cloud.run
+- **Download Page:** https://medicare-app.cloud.run/download.html
+- **Privacy Policy:** https://medicare-app.cloud.run/privacy.html
 
 > **Medical Disclaimer:** MediCare is a personal reminder and tracking tool only. It does not provide medical advice, diagnosis, or treatment, and never recommends medicines or dosage changes.
 
@@ -76,10 +76,10 @@ To enable signed Android APK/AAB builds in `.github/workflows/release.yml`, add 
 ## Google Search Console Setup
 
 1. Open [Google Search Console](https://search.google.com/search-console) and add a **URL prefix** property:
-   `https://medicare-web-154444889491.asia-east1.run.app`
+   `https://medicare-app.cloud.run`
 2. Verify ownership using the **HTML tag** method (add the `<meta name="google-site-verification" ...>` tag to `web/index.html` and redeploy).
 3. In Search Console → **Sitemaps**, submit:
-   `https://medicare-web-154444889491.asia-east1.run.app/sitemap.xml`
+   `https://medicare-app.cloud.run/sitemap.xml`
 
 *(Note: Google Search Console allows indexing, though search ranking and crawl timing are determined by Google.)*
 
