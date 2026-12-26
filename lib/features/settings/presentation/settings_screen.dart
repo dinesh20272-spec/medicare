@@ -138,10 +138,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                           leading: const Icon(Icons.info_outline_rounded,
                               color: AppTheme.primaryTeal),
                           title: const Text('About MediCare'),
-                          trailing: const Text('v1.0.5'),
+                          trailing: const Text('v1.0.6'),
                           onTap: () => _showInfo(
                             'About MediCare',
-                            'MediCare – Smart Medicine Reminder (v1.0.5)\n\n'
+                            'MediCare – Smart Medicine Reminder (v1.0.6)\n\n'
                                 'Manage your daily medicine schedules, scan labels locally with OCR, and share care schedules securely with family members.\n\n'
                                 '${AppConstants.medicalDisclaimer}',
                           ),

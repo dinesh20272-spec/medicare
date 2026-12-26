@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import '../../../app/providers/app_providers.dart';
 import '../../../app/theme/app_theme.dart';
+import '../../../core/widgets/medicare_ui.dart';
 
 class HistoryScreen extends ConsumerStatefulWidget {
   const HistoryScreen({super.key});
@@ -12,7 +13,8 @@ class HistoryScreen extends ConsumerStatefulWidget {
 }
 
 class _HistoryScreenState extends ConsumerState<HistoryScreen> {
-  String _filter = 'all'; // all | taken | missed
+  String _filter = 'all'; // all | taken | skipped
+  String _period = 'weekly'; // weekly | monthly
   DateTime? _selectedDate;
 
   Future<void> _pickDate() async {
@@ -49,200 +51,307 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
           ),
         ],
       ),
-      body: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 640),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Row(
+      body: logsAsync.when(
+        loading: () => const Padding(
+          padding: EdgeInsets.all(20),
+          child: MediCareSkeletonList(count: 5, itemHeight: 74),
+        ),
+        error: (err, _) =>
+            MediCareErrorState(message: 'Error loading history: $err'),
+        data: (logs) {
+          final now = DateTime.now();
+          final cutoff = _period == 'weekly'
+              ? now.subtract(const Duration(days: 7))
+              : now.subtract(const Duration(days: 30));
+          final periodLogs = logs
+              .where((l) => !l.scheduledTime.isBefore(cutoff))
+              .toList();
+          final periodTaken =
+              periodLogs.where((l) => l.status == 'completed').length;
+          final periodSkipped =
+              periodLogs.where((l) => l.status != 'completed').length;
+          final adherencePct = periodLogs.isEmpty
+              ? null
+              : ((periodTaken / periodLogs.length) * 100).round();
+
+          final filtered = logs.where((l) {
+            if (_filter == 'taken' && l.status != 'completed') {
+              return false;
+            }
+            if (_filter == 'skipped' && l.status == 'completed') {
+              return false;
+            }
+            if (_selectedDate != null) {
+              final d = l.scheduledTime;
+              if (d.year != _selectedDate!.year ||
+                  d.month != _selectedDate!.month ||
+                  d.day != _selectedDate!.day) {
+                return false;
+              }
+            }
+            return true;
+          }).toList();
+
+          return Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 6, 16, 8),
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 640),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        Expanded(
-                          child: _FilterChipButton(
-                            label: 'All',
-                            selected: _filter == 'all',
-                            onTap: () => setState(() => _filter = 'all'),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: _FilterChipButton(
-                            label: 'Taken',
-                            selected: _filter == 'taken',
-                            selectedColor: AppTheme.successGreen,
-                            onTap: () => setState(() => _filter = 'taken'),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: _FilterChipButton(
-                            label: 'Missed',
-                            selected: _filter == 'missed',
-                            selectedColor: AppTheme.dangerRed,
-                            onTap: () => setState(() => _filter = 'missed'),
-                          ),
-                        ),
-                      ],
-                    ),
-                    if (_selectedDate != null) ...[
-                      const SizedBox(height: 10),
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: InputChip(
-                          avatar: const Icon(Icons.event_rounded, size: 16),
-                          label: Text(
-                            DateFormat('EEE, MMM d, y').format(_selectedDate!),
-                          ),
-                          onDeleted: () => setState(() => _selectedDate = null),
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ),
-          ),
-          Expanded(
-            child: logsAsync.when(
-              loading: () => const Center(child: CircularProgressIndicator()),
-              error: (err, _) =>
-                  Center(child: Text('Error loading history: $err')),
-              data: (logs) {
-                final filtered = logs.where((l) {
-                  if (_filter == 'taken' && l.status != 'completed') {
-                    return false;
-                  }
-                  if (_filter == 'missed' && l.status == 'completed') {
-                    return false;
-                  }
-                  if (_selectedDate != null) {
-                    final d = l.scheduledTime;
-                    if (d.year != _selectedDate!.year ||
-                        d.month != _selectedDate!.month ||
-                        d.day != _selectedDate!.day) {
-                      return false;
-                    }
-                  }
-                  return true;
-                }).toList();
-
-                if (filtered.isEmpty) {
-                  return Center(
-                    child: Padding(
-                      padding: const EdgeInsets.all(24),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            Icons.history_rounded,
-                            size: 52,
-                            color: AppTheme.textSlate.withValues(alpha: 0.5),
-                          ),
-                          const SizedBox(height: 10),
-                          Text(
-                            _selectedDate != null
-                                ? 'No records for ${DateFormat.MMMd().format(_selectedDate!)}.'
-                                : 'No reminder history recorded yet.',
-                            style: Theme.of(context).textTheme.titleMedium,
-                            textAlign: TextAlign.center,
-                          ),
-                        ],
-                      ),
-                    ),
-                  );
-                }
-
-                return ListView.separated(
-                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 36),
-                  itemCount: filtered.length,
-                  separatorBuilder: (_, _) => const SizedBox(height: 10),
-                  itemBuilder: (context, index) {
-                    final log = filtered[index];
-                    final isDone = log.status == 'completed';
-                    final statusColor =
-                        isDone ? AppTheme.successGreen : AppTheme.dangerRed;
-                    final statusLabel = isDone ? 'Taken' : 'Missed';
-
-                    return Center(
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 640),
-                        child: Card(
+                        // Weekly / Monthly real summary
+                        Card(
                           child: Padding(
                             padding: const EdgeInsets.all(14),
-                            child: Row(
+                            child: Column(
                               children: [
-                                Container(
-                                  width: 46,
-                                  height: 46,
-                                  decoration: BoxDecoration(
-                                    color: statusColor.withValues(alpha: 0.12),
-                                    borderRadius: BorderRadius.circular(14),
-                                  ),
-                                  child: Icon(
-                                    Icons.medication_rounded,
-                                    color: statusColor,
-                                    size: 24,
-                                  ),
-                                ),
-                                const SizedBox(width: 12),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        log.medicineName,
-                                        style: Theme.of(context)
-                                            .textTheme
-                                            .titleMedium
-                                            ?.copyWith(
-                                              fontWeight: FontWeight.w700,
-                                            ),
-                                      ),
-                                      const SizedBox(height: 2),
-                                      Text(
-                                        DateFormat('MMM d, y • h:mm a')
-                                            .format(log.scheduledTime),
-                                        style: Theme.of(context)
-                                            .textTheme
-                                            .bodySmall,
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                      horizontal: 10, vertical: 5),
-                                  decoration: BoxDecoration(
-                                    color: statusColor.withValues(alpha: 0.12),
-                                    borderRadius: BorderRadius.circular(12),
-                                  ),
-                                  child: Text(
-                                    statusLabel,
-                                    style: TextStyle(
-                                      color: statusColor,
-                                      fontWeight: FontWeight.w700,
-                                      fontSize: 12,
+                                Row(
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    Text(
+                                      _period == 'weekly'
+                                          ? 'Last 7 Days Summary'
+                                          : 'Last 30 Days Summary',
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .titleMedium,
                                     ),
-                                  ),
+                                    SegmentedButton<String>(
+                                      showSelectedIcon: false,
+                                      segments: const [
+                                        ButtonSegment(
+                                          value: 'weekly',
+                                          label: Text('7D'),
+                                        ),
+                                        ButtonSegment(
+                                          value: 'monthly',
+                                          label: Text('30D'),
+                                        ),
+                                      ],
+                                      selected: {_period},
+                                      onSelectionChanged: (s) =>
+                                          setState(() => _period = s.first),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 12),
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: _SummaryMetric(
+                                        label: 'Taken',
+                                        value: '$periodTaken',
+                                        color: AppTheme.successGreen,
+                                      ),
+                                    ),
+                                    Expanded(
+                                      child: _SummaryMetric(
+                                        label: 'Skipped',
+                                        value: '$periodSkipped',
+                                        color: AppTheme.warningAmber,
+                                      ),
+                                    ),
+                                    Expanded(
+                                      child: _SummaryMetric(
+                                        label: 'Adherence',
+                                        value: adherencePct == null
+                                            ? '--'
+                                            : '$adherencePct%',
+                                        color: AppTheme.primaryTeal,
+                                      ),
+                                    ),
+                                  ],
                                 ),
                               ],
                             ),
                           ),
                         ),
+                        const SizedBox(height: 12),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: _FilterChipButton(
+                                label: 'All',
+                                selected: _filter == 'all',
+                                onTap: () => setState(() => _filter = 'all'),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: _FilterChipButton(
+                                label: 'Taken',
+                                selected: _filter == 'taken',
+                                selectedColor: AppTheme.successGreen,
+                                onTap: () => setState(() => _filter = 'taken'),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: _FilterChipButton(
+                                label: 'Skipped',
+                                selected: _filter == 'skipped',
+                                selectedColor: AppTheme.warningAmber,
+                                onTap: () =>
+                                    setState(() => _filter = 'skipped'),
+                              ),
+                            ),
+                          ],
+                        ),
+                        if (_selectedDate != null) ...[
+                          const SizedBox(height: 10),
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: InputChip(
+                              avatar:
+                                  const Icon(Icons.event_rounded, size: 16),
+                              label: Text(
+                                DateFormat('EEE, MMM d, y')
+                                    .format(_selectedDate!),
+                              ),
+                              onDeleted: () =>
+                                  setState(() => _selectedDate = null),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              Expanded(
+                child: filtered.isEmpty
+                    ? MediCareEmptyState(
+                        icon: Icons.history_rounded,
+                        title: _selectedDate != null
+                            ? 'No records for ${DateFormat.MMMd().format(_selectedDate!)}'
+                            : 'No reminder history yet',
+                        subtitle:
+                            'Logged reminders appear here as you mark them taken or skipped.',
+                      )
+                    : ListView.separated(
+                        padding: const EdgeInsets.fromLTRB(16, 8, 16, 40),
+                        itemCount: filtered.length,
+                        separatorBuilder: (_, _) => const SizedBox(height: 10),
+                        itemBuilder: (context, index) {
+                          final log = filtered[index];
+                          final isDone = log.status == 'completed';
+                          final statusColor = isDone
+                              ? AppTheme.successGreen
+                              : AppTheme.warningAmber;
+                          final statusLabel = isDone ? 'Taken' : 'Skipped';
+
+                          return Center(
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 640),
+                              child: Card(
+                                child: Padding(
+                                  padding: const EdgeInsets.all(14),
+                                  child: Row(
+                                    children: [
+                                      Container(
+                                        width: 44,
+                                        height: 44,
+                                        decoration: BoxDecoration(
+                                          color: statusColor.withValues(
+                                              alpha: 0.12),
+                                          borderRadius:
+                                              BorderRadius.circular(13),
+                                        ),
+                                        child: Icon(
+                                          Icons.medication_rounded,
+                                          color: statusColor,
+                                          size: 23,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 12),
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              log.medicineName,
+                                              style: Theme.of(context)
+                                                  .textTheme
+                                                  .titleMedium
+                                                  ?.copyWith(
+                                                    fontWeight: FontWeight.w700,
+                                                  ),
+                                            ),
+                                            const SizedBox(height: 2),
+                                            Text(
+                                              DateFormat('MMM d, y • h:mm a')
+                                                  .format(log.scheduledTime),
+                                              style: Theme.of(context)
+                                                  .textTheme
+                                                  .bodySmall,
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 10, vertical: 5),
+                                        decoration: BoxDecoration(
+                                          color: statusColor.withValues(
+                                              alpha: 0.12),
+                                          borderRadius:
+                                              BorderRadius.circular(12),
+                                        ),
+                                        child: Text(
+                                          statusLabel,
+                                          style: TextStyle(
+                                            color: statusColor,
+                                            fontWeight: FontWeight.w700,
+                                            fontSize: 12,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          );
+                        },
                       ),
-                    );
-                  },
-                );
-              },
-            ),
-          ),
-        ],
+              ),
+            ],
+          );
+        },
       ),
+    );
+  }
+}
+
+class _SummaryMetric extends StatelessWidget {
+  final String label;
+  final String value;
+  final Color color;
+
+  const _SummaryMetric({
+    required this.label,
+    required this.value,
+    required this.color,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        Text(
+          value,
+          style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                color: color,
+                fontWeight: FontWeight.w800,
+              ),
+        ),
+        Text(label, style: Theme.of(context).textTheme.bodySmall),
+      ],
     );
   }
 }

@@ -19,6 +19,8 @@ class MediCareApp extends ConsumerWidget {
       theme: AppTheme.light(largeText: largeText),
       darkTheme: AppTheme.dark(largeText: largeText),
       themeMode: themeMode,
+      themeAnimationDuration: const Duration(milliseconds: 280),
+      themeAnimationCurve: Curves.easeInOut,
       routerConfig: router,
     );
   }

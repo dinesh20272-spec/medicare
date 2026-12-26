@@ -4,6 +4,7 @@ import '../../../app/providers/app_providers.dart';
 import '../../../app/theme/app_theme.dart';
 import '../../../core/errors/firestore_error_info.dart';
 import '../../../core/services/notification_service.dart';
+import '../../../core/widgets/medicare_ui.dart';
 
 class AccountManagementScreen extends ConsumerStatefulWidget {
   const AccountManagementScreen({super.key});
@@ -19,10 +20,9 @@ class _AccountManagementScreenState
     try {
       await ref.read(authRepositoryProvider).sendEmailVerification();
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Verification email sent. Please check your inbox.'),
-          ),
+        showMediCareSuccessSnackBar(
+          context,
+          'Verification email sent. Please check your inbox.',
         );
       }
     } catch (e) {
@@ -39,8 +39,9 @@ class _AccountManagementScreenState
       await ref.read(authRepositoryProvider).linkWithGoogle();
       if (mounted) {
         setState(() {});
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Google account linked successfully.')),
+        showMediCareSuccessSnackBar(
+          context,
+          'Google account linked successfully.',
         );
       }
     } catch (e) {
@@ -52,28 +53,30 @@ class _AccountManagementScreenState
     }
   }
 
-  Future<void> _deleteAccount() async {
-    final confirm = await showDialog<bool>(
+  Future<void> _confirmLogout() async {
+    final confirmed = await showMediCareConfirmDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Delete Account?'),
-        content: const Text(
-          'This permanently deletes your profile, all medicines, reminder history, and caregiver links. This cannot be undone.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: AppTheme.dangerRed),
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Delete Everything'),
-          ),
-        ],
-      ),
+      title: 'Log out?',
+      message:
+          'You can sign back in anytime to access your synced medicine schedules.',
+      confirmLabel: 'Logout',
+      destructive: true,
     );
-    if (confirm != true) return;
+    if (!confirmed) return;
+    await NotificationService.instance.cancelAll();
+    await ref.read(authRepositoryProvider).signOut();
+  }
+
+  Future<void> _deleteAccount() async {
+    final confirmed = await showMediCareConfirmDialog(
+      context: context,
+      title: 'Delete Account?',
+      message:
+          'This permanently deletes your profile, all medicines, reminder history, and caregiver links. This cannot be undone.',
+      confirmLabel: 'Delete Everything',
+      destructive: true,
+    );
+    if (!confirmed) return;
     try {
       await NotificationService.instance.cancelAll();
       await ref.read(authRepositoryProvider).deleteAccount();
@@ -89,15 +92,11 @@ class _AccountManagementScreenState
   @override
   Widget build(BuildContext context) {
     final user = ref.watch(authStateProvider).value;
-    final profile = ref.watch(userProfileProvider).value;
     final providers = ref.read(authRepositoryProvider).linkedProviderIds;
     final googleLinked = providers.contains('google.com');
     final appleLinked = providers.contains('apple.com');
+    final emailLinked = providers.contains('password');
     final emailVerified = user?.emailVerified ?? false;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final groupBg = isDark ? AppTheme.darkSurface : Colors.white;
-    final dividerColor =
-        isDark ? AppTheme.darkBorder : const Color(0xFFEAF0F4);
 
     return Scaffold(
       appBar: AppBar(title: const Text('Account Management')),
@@ -110,135 +109,72 @@ class _AccountManagementScreenState
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  if (user != null &&
-                      providers.contains('password') &&
-                      !emailVerified) ...[
-                    Container(
-                      decoration: BoxDecoration(
-                        color: AppTheme.warningAmber.withValues(alpha: 0.1),
-                        borderRadius: BorderRadius.circular(16),
+                  const MediCareSectionHeading('Security'),
+                  MediCareGroupedSection(
+                    children: [
+                      MediCareCompactRow(
+                        icon: emailVerified
+                            ? Icons.verified_user_outlined
+                            : Icons.mark_email_unread_outlined,
+                        iconColor: emailVerified
+                            ? AppTheme.successGreen
+                            : AppTheme.warningAmber,
+                        title: 'Email Verification',
+                        value: emailVerified ? 'Verified' : 'Send email',
+                        showChevron: !emailVerified,
+                        onTap: () {
+                          if (!emailVerified) _sendVerification();
+                        },
                       ),
-                      child: ListTile(
-                        leading: const Icon(Icons.mark_email_unread_outlined,
-                            color: AppTheme.warningAmber),
-                        title: const Text(
-                          'Email not verified',
-                          style: TextStyle(fontWeight: FontWeight.w600),
-                        ),
-                        trailing: TextButton(
-                          onPressed: _sendVerification,
-                          child: const Text('Verify'),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 20),
-                  ],
-                  Text(
-                    'CONNECTED ACCOUNTS',
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          fontWeight: FontWeight.w600,
-                          letterSpacing: 0.7,
-                        ),
+                    ],
                   ),
-                  const SizedBox(height: 8),
-                  Container(
-                    decoration: BoxDecoration(
-                      color: groupBg,
-                      borderRadius: BorderRadius.circular(16),
-                    ),
-                    child: Column(
-                      children: [
-                        ListTile(
-                          leading: const Icon(Icons.g_mobiledata_rounded,
-                              size: 26, color: AppTheme.primaryTeal),
-                          title: const Text('Google'),
-                          trailing: googleLinked
-                              ? const Text(
-                                  'Connected',
-                                  style: TextStyle(
-                                    color: AppTheme.successGreen,
-                                    fontWeight: FontWeight.w600,
-                                    fontSize: 13,
-                                  ),
-                                )
-                              : TextButton(
-                                  onPressed: _linkGoogle,
-                                  child: const Text('Link'),
-                                ),
-                        ),
-                        Divider(height: 1, indent: 56, color: dividerColor),
-                        ListTile(
-                          leading: const Icon(Icons.apple_rounded, size: 22),
-                          title: const Text('Apple'),
-                          trailing: Text(
-                            appleLinked ? 'Connected' : 'Unavailable',
-                            style: TextStyle(
-                              color: appleLinked
-                                  ? AppTheme.successGreen
-                                  : AppTheme.textSlate,
-                              fontWeight: FontWeight.w500,
-                              fontSize: 13,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
+                  const SizedBox(height: 22),
+                  const MediCareSectionHeading('Connected Accounts'),
+                  MediCareGroupedSection(
+                    children: [
+                      MediCareCompactRow(
+                        icon: Icons.g_mobiledata_rounded,
+                        title: 'Google',
+                        value: googleLinked ? 'Connected' : 'Link account',
+                        showChevron: !googleLinked,
+                        onTap: () {
+                          if (!googleLinked) _linkGoogle();
+                        },
+                      ),
+                      MediCareCompactRow(
+                        icon: Icons.email_outlined,
+                        title: 'Email & Password',
+                        value: emailLinked ? 'Connected' : 'Not set',
+                        showChevron: false,
+                        onTap: () {},
+                      ),
+                      MediCareCompactRow(
+                        icon: Icons.apple_rounded,
+                        title: 'Apple',
+                        value: appleLinked ? 'Connected' : 'Not configured',
+                        showChevron: false,
+                        onTap: () {},
+                      ),
+                    ],
                   ),
-                  if (profile != null) ...[
-                    const SizedBox(height: 24),
-                    Text(
-                      'ACCESSIBILITY',
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                            fontWeight: FontWeight.w600,
-                            letterSpacing: 0.7,
-                          ),
-                    ),
-                    const SizedBox(height: 8),
-                    Container(
-                      decoration: BoxDecoration(
-                        color: groupBg,
-                        borderRadius: BorderRadius.circular(16),
+                  const SizedBox(height: 22),
+                  const MediCareSectionHeading('Account Actions'),
+                  MediCareGroupedSection(
+                    children: [
+                      MediCareCompactRow(
+                        icon: Icons.logout_rounded,
+                        title: 'Logout',
+                        showChevron: false,
+                        onTap: _confirmLogout,
                       ),
-                      child: SwitchListTile.adaptive(
-                        secondary: const Icon(Icons.text_fields_rounded,
-                            color: AppTheme.primaryTeal),
-                        title: const Text('Large Readable Text'),
-                        value: profile.largeTextMode,
-                        onChanged: (v) => ref
-                            .read(authRepositoryProvider)
-                            .saveProfile(profile.copyWith(largeTextMode: v)),
+                      MediCareCompactRow(
+                        icon: Icons.delete_outline_rounded,
+                        iconColor: AppTheme.dangerRed,
+                        title: 'Delete Account',
+                        titleColor: AppTheme.dangerRed,
+                        onTap: _deleteAccount,
                       ),
-                    ),
-                  ],
-                  const SizedBox(height: 28),
-                  Text(
-                    'DANGER ZONE',
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          fontWeight: FontWeight.w600,
-                          letterSpacing: 0.7,
-                          color: AppTheme.dangerRed,
-                        ),
-                  ),
-                  const SizedBox(height: 8),
-                  Container(
-                    decoration: BoxDecoration(
-                      color: groupBg,
-                      borderRadius: BorderRadius.circular(16),
-                    ),
-                    child: ListTile(
-                      leading: const Icon(Icons.delete_outline_rounded,
-                          color: AppTheme.dangerRed),
-                      title: const Text(
-                        'Delete Account',
-                        style: TextStyle(
-                          color: AppTheme.dangerRed,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      trailing: const Icon(Icons.chevron_right_rounded,
-                          color: AppTheme.dangerRed),
-                      onTap: _deleteAccount,
-                    ),
+                    ],
                   ),
                 ],
               ),

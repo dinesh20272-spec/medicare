@@ -1,11 +1,14 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../app/providers/app_providers.dart';
 import '../../../app/theme/app_theme.dart';
 import '../../../core/constants/app_constants.dart';
+import '../../../core/errors/firestore_error_info.dart';
 import '../../../core/services/notification_service.dart';
+import '../../../core/widgets/medicare_ui.dart';
 import '../../auth/domain/user_profile.dart';
 
 class ProfileScreen extends ConsumerStatefulWidget {
@@ -47,79 +50,61 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     ctrl.dispose();
     if (saved != null && saved.isNotEmpty) {
       await _updateProfile(profile.copyWith(displayName: saved));
+      if (mounted) {
+        showMediCareSuccessSnackBar(context, 'Profile name updated.');
+      }
+    }
+  }
+
+  Future<void> _sendVerification() async {
+    try {
+      await ref.read(authRepositoryProvider).sendEmailVerification();
+      if (mounted) {
+        showMediCareSuccessSnackBar(
+          context,
+          'Verification email sent. Check your inbox.',
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(friendlyAuthError(e))),
+        );
+      }
     }
   }
 
   Future<void> _pickLanguage(UserProfile profile) async {
-    final selected = await showModalBottomSheet<String>(
+    final current = AppConstants.supportedLanguages.contains(profile.language)
+        ? profile.language
+        : 'English';
+    final selected = await showMediCareSelectionSheet<String>(
       context: context,
-      showDragHandle: true,
-      builder: (ctx) => SafeArea(
-        child: ListView(
-          shrinkWrap: true,
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(8, 0, 8, 12),
-              child: Text(
-                'Language',
-                style: Theme.of(ctx).textTheme.titleLarge,
-              ),
-            ),
-            for (final lang in AppConstants.supportedLanguages)
-              ListTile(
-                title: Text(lang),
-                trailing: profile.language == lang
-                    ? const Icon(Icons.check_rounded,
-                        color: AppTheme.primaryTeal)
-                    : null,
-                onTap: () => Navigator.pop(ctx, lang),
-              ),
-          ],
-        ),
-      ),
+      title: 'Language',
+      currentValue: current,
+      options: [
+        for (final lang in AppConstants.supportedLanguages)
+          (value: lang, label: lang),
+      ],
     );
-    if (selected != null && selected != profile.language) {
+    if (selected != null && selected != current) {
       await _updateProfile(profile.copyWith(language: selected));
+      if (mounted) {
+        showMediCareSuccessSnackBar(context, 'Language set to $selected.');
+      }
     }
   }
 
   Future<void> _pickAppearance(UserProfile profile) async {
-    const options = {
-      'system': 'System',
-      'light': 'Light',
-      'dark': 'Dark',
-    };
-    final selected = await showModalBottomSheet<String>(
+    final selected = await showMediCareSelectionSheet<String>(
       context: context,
-      showDragHandle: true,
-      builder: (ctx) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(8, 0, 8, 12),
-                child: Text(
-                  'Appearance',
-                  style: Theme.of(ctx).textTheme.titleLarge,
-                ),
-              ),
-              for (final entry in options.entries)
-                ListTile(
-                  title: Text(entry.value),
-                  trailing: profile.themeMode == entry.key
-                      ? const Icon(Icons.check_rounded,
-                          color: AppTheme.primaryTeal)
-                      : null,
-                  onTap: () => Navigator.pop(ctx, entry.key),
-                ),
-            ],
-          ),
-        ),
-      ),
+      title: 'Appearance',
+      currentValue: profile.themeMode,
+      options: const [
+        (value: 'system', label: 'System'),
+        (value: 'light', label: 'Light'),
+        (value: 'dark', label: 'Dark'),
+      ],
     );
     if (selected != null && selected != profile.themeMode) {
       await _updateProfile(profile.copyWith(themeMode: selected));
@@ -143,27 +128,15 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   }
 
   Future<void> _confirmLogout() async {
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showMediCareConfirmDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Log out?'),
-        content: const Text(
+      title: 'Log out?',
+      message:
           'You can sign back in anytime to access your synced medicine schedules.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: AppTheme.dangerRed),
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Logout'),
-          ),
-        ],
-      ),
+      confirmLabel: 'Logout',
+      destructive: true,
     );
-    if (confirmed != true) return;
+    if (!confirmed) return;
     await NotificationService.instance.cancelAll();
     await ref.read(authRepositoryProvider).signOut();
   }
@@ -179,28 +152,53 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     }
   }
 
+  String _providerSummary(List<String> providers) {
+    final names = <String>[];
+    if (providers.contains('google.com')) names.add('Google');
+    if (providers.contains('apple.com')) names.add('Apple');
+    if (providers.contains('password')) names.add('Email');
+    return names.isEmpty ? 'None' : names.join(', ');
+  }
+
   @override
   Widget build(BuildContext context) {
     final profile = ref.watch(userProfileProvider).value;
     final user = ref.watch(authStateProvider).value;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final groupBg = isDark ? AppTheme.darkSurface : Colors.white;
-    final dividerColor =
-        isDark ? AppTheme.darkBorder : const Color(0xFFEAF0F4);
-    final bgColor = isDark ? AppTheme.darkBackground : const Color(0xFFF6F9FB);
+    final sentLinks = ref.watch(sentCareLinksProvider).value ?? const [];
+    final receivedLinks =
+        ref.watch(receivedCareLinksProvider).value ?? const [];
+    final providers = ref.read(authRepositoryProvider).linkedProviderIds;
 
     final displayName = (profile?.displayName.isNotEmpty ?? false)
         ? profile!.displayName
         : 'MediCare User';
     final email = user?.email ?? profile?.email ?? '';
+    final isVerified =
+        (user?.emailVerified ?? false) || providers.contains('google.com');
+
+    final activeSentCount =
+        sentLinks.where((l) => l.status == 'accepted').length;
+    final pendingSentCount =
+        sentLinks.where((l) => l.status == 'pending').length;
+    final familySummary = activeSentCount > 0
+        ? '$activeSentCount connected'
+        : (pendingSentCount > 0 ? '$pendingSentCount pending' : 'Not shared');
+
+    final sharedReceivedCount =
+        receivedLinks.where((l) => l.status == 'accepted').length;
+    final sharedSummary = sharedReceivedCount > 0
+        ? '$sharedReceivedCount shared'
+        : 'None';
 
     return Scaffold(
-      backgroundColor: bgColor,
       body: SafeArea(
         child: profile == null
-            ? const Center(child: CircularProgressIndicator())
+            ? const Padding(
+                padding: EdgeInsets.fromLTRB(20, 20, 20, 40),
+                child: MediCareSkeletonList(count: 5, itemHeight: 68),
+              )
             : SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(20, 12, 20, 40),
+                padding: const EdgeInsets.fromLTRB(20, 12, 20, 44),
                 child: Center(
                   child: ConstrainedBox(
                     constraints: const BoxConstraints(maxWidth: 560),
@@ -216,111 +214,37 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                               style: Theme.of(context)
                                   .textTheme
                                   .headlineMedium
-                                  ?.copyWith(
-                                    fontSize: 28,
-                                    fontWeight: FontWeight.w800,
-                                    letterSpacing: -0.5,
-                                  ),
+                                  ?.copyWith(fontSize: 28),
                             ),
                             IconButton(
                               tooltip: 'Settings',
-                              onPressed: () => context.push('/settings'),
-                              icon: Icon(
-                                Icons.settings_outlined,
-                                color: isDark
-                                    ? Colors.white70
-                                    : AppTheme.textNavy,
-                              ),
+                              onPressed: () {
+                                HapticFeedback.selectionClick();
+                                context.push('/settings');
+                              },
+                              icon: const Icon(Icons.settings_outlined),
                             ),
                           ],
                         ),
-                        const SizedBox(height: 20),
+                        const SizedBox(height: 18),
 
-                        // 2. Compact User Profile Section
-                        Row(
-                          children: [
-                            CircleAvatar(
-                              radius: 30,
-                              backgroundColor:
-                                  AppTheme.primaryTeal.withValues(alpha: 0.12),
-                              backgroundImage:
-                                  (user?.photoURL?.isNotEmpty ?? false)
-                                      ? NetworkImage(user!.photoURL!)
-                                      : null,
-                              child: (user?.photoURL?.isEmpty ?? true)
-                                  ? Text(
-                                      displayName.characters.first
-                                          .toUpperCase(),
-                                      style: const TextStyle(
-                                        color: AppTheme.primaryTeal,
-                                        fontSize: 22,
-                                        fontWeight: FontWeight.w700,
-                                      ),
-                                    )
-                                  : null,
-                            ),
-                            const SizedBox(width: 16),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    displayName,
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .titleLarge
-                                        ?.copyWith(
-                                          fontWeight: FontWeight.w700,
-                                        ),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                  if (email.isNotEmpty) ...[
-                                    const SizedBox(height: 2),
-                                    Text(
-                                      email,
-                                      style: Theme.of(context)
-                                          .textTheme
-                                          .bodyMedium,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                  ],
-                                ],
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            TextButton(
-                              onPressed: () => _editName(profile),
-                              style: TextButton.styleFrom(
-                                foregroundColor: AppTheme.primaryTeal,
-                                backgroundColor: AppTheme.primaryTeal
-                                    .withValues(alpha: 0.08),
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 14, vertical: 8),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(20),
-                                ),
-                              ),
-                              child: const Text(
-                                'Edit Profile',
-                                style: TextStyle(
-                                  fontWeight: FontWeight.w600,
-                                  fontSize: 13,
-                                ),
-                              ),
-                            ),
-                          ],
+                        // 2. User Identity
+                        MediCareProfileHeader(
+                          displayName: displayName,
+                          email: email,
+                          photoUrl: user?.photoURL,
+                          showVerificationBadge: user != null,
+                          isEmailVerified: isVerified,
+                          onEdit: () => _editName(profile),
+                          onVerifyTap: _sendVerification,
                         ),
-                        const SizedBox(height: 28),
+                        const SizedBox(height: 26),
 
-                        // 3. Preferences (Single clean grouped section)
-                        _SectionLabel('PREFERENCES'),
-                        const SizedBox(height: 8),
-                        _GroupedContainer(
-                          color: groupBg,
+                        // 3. Preferences
+                        const MediCareSectionHeading('Preferences'),
+                        MediCareGroupedSection(
                           children: [
-                            _CompactRow(
+                            MediCareCompactRow(
                               icon: Icons.language_rounded,
                               title: 'Language',
                               value: AppConstants.supportedLanguages
@@ -329,91 +253,89 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                                   : 'English',
                               onTap: () => _pickLanguage(profile),
                             ),
-                            _Hairline(color: dividerColor),
-                            _CompactRow(
+                            MediCareCompactRow(
                               icon: Icons.brightness_6_outlined,
                               title: 'Appearance',
                               value: _appearanceLabel(profile.themeMode),
                               onTap: () => _pickAppearance(profile),
                             ),
-                            _Hairline(color: dividerColor),
-                            Padding(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 16, vertical: 4),
-                              child: Row(
-                                children: [
-                                  const Icon(
-                                    Icons.notifications_none_rounded,
-                                    size: 21,
-                                    color: AppTheme.primaryTeal,
-                                  ),
-                                  const SizedBox(width: 14),
-                                  const Expanded(
-                                    child: Text(
-                                      'Notifications',
-                                      style: TextStyle(
-                                        fontSize: 15.5,
-                                        fontWeight: FontWeight.w500,
-                                      ),
-                                    ),
-                                  ),
-                                  Switch.adaptive(
-                                    value: profile.notificationsEnabled,
-                                    activeTrackColor: AppTheme.primaryTeal,
-                                    onChanged: (v) async {
-                                      if (v && !kIsWeb) {
-                                        await NotificationService.instance
-                                            .requestPermission();
-                                      } else if (!v) {
-                                        await NotificationService.instance
-                                            .cancelAll();
-                                      }
-                                      await _updateProfile(
-                                        profile.copyWith(
-                                            notificationsEnabled: v),
-                                      );
-                                    },
-                                  ),
-                                ],
+                            MediCareToggleRow(
+                              icon: Icons.notifications_none_rounded,
+                              title: 'Notifications',
+                              value: profile.notificationsEnabled,
+                              onChanged: (v) async {
+                                if (v && !kIsWeb) {
+                                  await NotificationService.instance
+                                      .requestPermission();
+                                } else if (!v) {
+                                  await NotificationService.instance.cancelAll();
+                                }
+                                await _updateProfile(
+                                  profile.copyWith(notificationsEnabled: v),
+                                );
+                              },
+                            ),
+                            MediCareToggleRow(
+                              icon: Icons.text_fields_rounded,
+                              title: 'Large Readable Text',
+                              value: profile.largeTextMode,
+                              onChanged: (v) => _updateProfile(
+                                profile.copyWith(largeTextMode: v),
                               ),
                             ),
                           ],
                         ),
                         const SizedBox(height: 22),
 
-                        // 4. Family (Single minimal row)
-                        _GroupedContainer(
-                          color: groupBg,
+                        // 4. Your Care
+                        const MediCareSectionHeading('Your Care'),
+                        MediCareGroupedSection(
                           children: [
-                            _CompactRow(
+                            MediCareCompactRow(
                               icon: Icons.group_outlined,
                               iconColor: AppTheme.secondaryEmerald,
                               title: 'Family & Caregivers',
+                              value: familySummary,
+                              onTap: () => context.push('/family'),
+                            ),
+                            MediCareCompactRow(
+                              icon: Icons.share_outlined,
+                              iconColor: AppTheme.accentCyan,
+                              title: 'Shared Medicine Schedules',
+                              value: sharedSummary,
                               onTap: () => context.push('/family'),
                             ),
                           ],
                         ),
                         const SizedBox(height: 22),
 
-                        // 5. Support & Legal (Compact grouped section)
-                        _SectionLabel('SUPPORT & LEGAL'),
-                        const SizedBox(height: 8),
-                        _GroupedContainer(
-                          color: groupBg,
+                        // 5. Support
+                        const MediCareSectionHeading('Support'),
+                        MediCareGroupedSection(
                           children: [
-                            _CompactRow(
+                            MediCareCompactRow(
                               icon: Icons.help_outline_rounded,
-                              title: 'Help & Support',
+                              title: 'Help Centre',
                               onTap: () => _showInfo(
-                                'Help & Support',
+                                'Help Centre',
                                 'Need help with MediCare?\n\n'
                                     '• Reminders: Ensure notifications are enabled in Android Settings.\n'
                                     '• Scanning: Place the medicine strip in good lighting and verify every extracted field.\n'
-                                    '• Website: https://medicare-app.cloud.run/contact.html',
+                                    '• Family Care: Invite caregivers by email and revoke access anytime.',
                               ),
                             ),
-                            _Hairline(color: dividerColor),
-                            _CompactRow(
+                            MediCareCompactRow(
+                              icon: Icons.support_agent_outlined,
+                              title: 'Contact Support',
+                              onTap: () => _showInfo(
+                                'Contact Support',
+                                'Support & Feedback:\n\n'
+                                    '• Website: https://medicare-app.cloud.run/contact.html\n'
+                                    '• Email: dinesh20272@gmail.com\n'
+                                    '• GitHub: https://github.com/dinesh20272-spec/medicare/issues',
+                              ),
+                            ),
+                            MediCareCompactRow(
                               icon: Icons.privacy_tip_outlined,
                               title: 'Privacy Policy',
                               onTap: () => _showInfo(
@@ -421,8 +343,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                                 AppConstants.privacyPolicyText,
                               ),
                             ),
-                            _Hairline(color: dividerColor),
-                            _CompactRow(
+                            MediCareCompactRow(
                               icon: Icons.description_outlined,
                               title: 'Terms & Conditions',
                               onTap: () => _showInfo(
@@ -430,8 +351,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                                 AppConstants.termsAndConditionsText,
                               ),
                             ),
-                            _Hairline(color: dividerColor),
-                            _CompactRow(
+                            MediCareCompactRow(
                               icon: Icons.health_and_safety_outlined,
                               title: 'Medical Disclaimer',
                               onTap: () => _showInfo(
@@ -441,156 +361,38 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                             ),
                           ],
                         ),
-                        const SizedBox(height: 24),
+                        const SizedBox(height: 22),
 
-                        // 6. Simple Logout near the bottom
-                        Center(
-                          child: TextButton.icon(
-                            onPressed: _confirmLogout,
-                            style: TextButton.styleFrom(
-                              foregroundColor: AppTheme.dangerRed,
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 20, vertical: 12),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(14),
-                              ),
+                        // 6. Account Management
+                        const MediCareSectionHeading('Account Management'),
+                        MediCareGroupedSection(
+                          children: [
+                            MediCareCompactRow(
+                              icon: Icons.link_rounded,
+                              title: 'Connected Accounts',
+                              value: _providerSummary(providers),
+                              onTap: () => context.push('/account-management'),
                             ),
-                            icon: const Icon(Icons.logout_rounded, size: 19),
-                            label: const Text(
-                              'Logout',
-                              style: TextStyle(
-                                fontWeight: FontWeight.w600,
-                                fontSize: 15.5,
-                              ),
+                            MediCareCompactRow(
+                              icon: Icons.shield_outlined,
+                              title: 'Security & Delete Account',
+                              onTap: () => context.push('/account-management'),
                             ),
-                          ),
+                            MediCareCompactRow(
+                              icon: Icons.logout_rounded,
+                              iconColor: AppTheme.dangerRed,
+                              title: 'Logout',
+                              titleColor: AppTheme.dangerRed,
+                              showChevron: false,
+                              onTap: _confirmLogout,
+                            ),
+                          ],
                         ),
                       ],
                     ),
                   ),
                 ),
               ),
-      ),
-    );
-  }
-}
-
-class _SectionLabel extends StatelessWidget {
-  final String text;
-  const _SectionLabel(this.text);
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(left: 4),
-      child: Text(
-        text,
-        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-              fontWeight: FontWeight.w600,
-              fontSize: 11.5,
-              letterSpacing: 0.7,
-            ),
-      ),
-    );
-  }
-}
-
-class _GroupedContainer extends StatelessWidget {
-  final Color color;
-  final List<Widget> children;
-
-  const _GroupedContainer({
-    required this.color,
-    required this.children,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      decoration: BoxDecoration(
-        color: color,
-        borderRadius: BorderRadius.circular(18),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.03),
-            blurRadius: 12,
-            offset: const Offset(0, 3),
-          ),
-        ],
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: children,
-      ),
-    );
-  }
-}
-
-class _Hairline extends StatelessWidget {
-  final Color color;
-  const _Hairline({required this.color});
-
-  @override
-  Widget build(BuildContext context) {
-    return Divider(height: 1, thickness: 1, indent: 51, color: color);
-  }
-}
-
-class _CompactRow extends StatelessWidget {
-  final IconData icon;
-  final Color? iconColor;
-  final String title;
-  final String? value;
-  final VoidCallback onTap;
-
-  const _CompactRow({
-    required this.icon,
-    required this.title,
-    required this.onTap,
-    this.iconColor,
-    this.value,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-        child: Row(
-          children: [
-            Icon(
-              icon,
-              size: 21,
-              color: iconColor ?? AppTheme.primaryTeal,
-            ),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Text(
-                title,
-                style: const TextStyle(
-                  fontSize: 15.5,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-            ),
-            if (value != null) ...[
-              Text(
-                value!,
-                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                      fontSize: 14,
-                    ),
-              ),
-              const SizedBox(width: 4),
-            ],
-            Icon(
-              Icons.chevron_right_rounded,
-              size: 20,
-              color: Theme.of(context).colorScheme.onSurfaceVariant,
-            ),
-          ],
-        ),
       ),
     );
   }

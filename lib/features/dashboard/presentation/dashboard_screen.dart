@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 import '../../../app/providers/app_providers.dart';
 import '../../../app/theme/app_theme.dart';
 import '../../../core/constants/app_constants.dart';
+import '../../../core/widgets/medicare_ui.dart';
 import '../../reminders/domain/reminder_log.dart';
 
 class DashboardScreen extends ConsumerWidget {
@@ -39,7 +40,12 @@ class DashboardScreen extends ConsumerWidget {
         ? upcoming.first
         : (pending.isNotEmpty ? pending.first : null);
 
-    // Group today's schedule by time of day
+    final activeMedsCount = (medsAsync.value ?? const [])
+        .where((m) => m.status == 'active')
+        .length;
+    final totalToday = todayItems.length;
+    final progress = totalToday > 0 ? completed.length / totalToday : 0.0;
+
     final morning =
         todayItems.where((i) => i.scheduledTime.hour < 12).toList();
     final afternoon = todayItems
@@ -55,7 +61,7 @@ class DashboardScreen extends ConsumerWidget {
             : 'there';
 
     return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 36),
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 40),
       child: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 640),
@@ -66,16 +72,16 @@ class DashboardScreen extends ConsumerWidget {
               Row(
                 children: [
                   Container(
-                    width: 40,
-                    height: 40,
+                    width: 38,
+                    height: 38,
                     decoration: BoxDecoration(
                       gradient: AppTheme.brandGradient,
-                      borderRadius: BorderRadius.circular(12),
+                      borderRadius: BorderRadius.circular(11),
                     ),
                     child: const Icon(
                       Icons.medical_services_rounded,
                       color: Colors.white,
-                      size: 22,
+                      size: 21,
                     ),
                   ),
                   const SizedBox(width: 10),
@@ -83,7 +89,6 @@ class DashboardScreen extends ConsumerWidget {
                     AppConstants.appName,
                     style: Theme.of(context).textTheme.titleLarge?.copyWith(
                           fontWeight: FontWeight.w800,
-                          color: AppTheme.primaryTeal,
                         ),
                   ),
                   const Spacer(),
@@ -95,69 +100,124 @@ class DashboardScreen extends ConsumerWidget {
                 ],
               ),
               const SizedBox(height: 16),
-              // Greeting card
+
+              // Greeting + Today's Progress Card
               Container(
                 padding: const EdgeInsets.all(18),
                 decoration: BoxDecoration(
                   gradient: AppTheme.headerGradient,
-                  borderRadius: BorderRadius.circular(24),
+                  borderRadius: BorderRadius.circular(22),
                   boxShadow: AppTheme.softShadow,
                 ),
-                child: Row(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                _greeting(),
+                                style: TextStyle(
+                                  color: Colors.white.withValues(alpha: 0.88),
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                displayName,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 23,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: -0.3,
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                DateFormat('EEEE, MMMM d').format(now),
+                                style: TextStyle(
+                                  color: Colors.white.withValues(alpha: 0.85),
+                                  fontSize: 12.5,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 12, vertical: 8),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.16),
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                          child: Column(
+                            children: [
+                              Text(
+                                '$activeMedsCount',
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 18,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                              Text(
+                                'Active Meds',
+                                style: TextStyle(
+                                  color: Colors.white.withValues(alpha: 0.88),
+                                  fontSize: 11,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (totalToday > 0) ...[
+                      const SizedBox(height: 14),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
                           Text(
-                            _greeting(),
+                            "Today's Progress",
                             style: TextStyle(
-                              color: Colors.white.withValues(alpha: 0.88),
-                              fontSize: 14,
-                              fontWeight: FontWeight.w500,
+                              color: Colors.white.withValues(alpha: 0.9),
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
                             ),
                           ),
-                          const SizedBox(height: 2),
                           Text(
-                            displayName,
+                            '${completed.length} of $totalToday taken',
                             style: const TextStyle(
                               color: Colors.white,
-                              fontSize: 24,
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: -0.3,
-                            ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          const SizedBox(height: 6),
-                          Text(
-                            DateFormat('EEEE, MMMM d').format(now),
-                            style: TextStyle(
-                              color: Colors.white.withValues(alpha: 0.86),
-                              fontSize: 13,
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
                             ),
                           ),
                         ],
                       ),
-                    ),
-                    const SizedBox(width: 12),
-                    Container(
-                      width: 60,
-                      height: 60,
-                      decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.18),
-                        borderRadius: BorderRadius.circular(18),
+                      const SizedBox(height: 6),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(6),
+                        child: LinearProgressIndicator(
+                          value: progress,
+                          minHeight: 7,
+                          backgroundColor: Colors.white.withValues(alpha: 0.24),
+                          valueColor:
+                              const AlwaysStoppedAnimation<Color>(Colors.white),
+                        ),
                       ),
-                      child: const Icon(
-                        Icons.health_and_safety_rounded,
-                        color: Colors.white,
-                        size: 34,
-                      ),
-                    ),
+                    ],
                   ],
                 ),
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: 14),
+
               // Next Medicine Card
               if (nextReminder != null) ...[
                 _NextReminderCard(
@@ -171,6 +231,7 @@ class DashboardScreen extends ConsumerWidget {
                 ),
                 const SizedBox(height: 14),
               ],
+
               // Statistics row: Taken / Upcoming / Missed
               Row(
                 children: [
@@ -203,7 +264,8 @@ class DashboardScreen extends ConsumerWidget {
                 ],
               ),
               const SizedBox(height: 14),
-              // Action buttons
+
+              // Quick actions
               Row(
                 children: [
                   Expanded(
@@ -230,6 +292,7 @@ class DashboardScreen extends ConsumerWidget {
                 ],
               ),
               const SizedBox(height: 22),
+
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
@@ -245,54 +308,21 @@ class DashboardScreen extends ConsumerWidget {
               ),
               const SizedBox(height: 8),
               medsAsync.when(
-                loading: () => const Center(
-                  child: Padding(
-                    padding: EdgeInsets.all(28),
-                    child: CircularProgressIndicator(),
-                  ),
-                ),
-                error: (err, _) => Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(18),
-                    child: Text('Could not load medicines: $err'),
-                  ),
+                loading: () =>
+                    const MediCareSkeletonList(count: 3, itemHeight: 72),
+                error: (err, _) => MediCareErrorState(
+                  message: 'Could not load medicines: $err',
                 ),
                 data: (meds) {
                   if (todayItems.isEmpty) {
                     return Card(
-                      child: Padding(
-                        padding: const EdgeInsets.all(26),
-                        child: Column(
-                          children: [
-                            Container(
-                              width: 58,
-                              height: 58,
-                              decoration: BoxDecoration(
-                                color: AppTheme.primaryTeal
-                                    .withValues(alpha: 0.1),
-                                shape: BoxShape.circle,
-                              ),
-                              child: const Icon(
-                                Icons.medication_liquid_rounded,
-                                size: 32,
-                                color: AppTheme.primaryTeal,
-                              ),
-                            ),
-                            const SizedBox(height: 12),
-                            Text(
-                              meds.isEmpty
-                                  ? 'No medicines added yet'
-                                  : 'No reminders scheduled today',
-                              style: Theme.of(context).textTheme.titleMedium,
-                            ),
-                            const SizedBox(height: 6),
-                            Text(
-                              'Tap Add Medicine or the center Scan button to set up your first reminder.',
-                              textAlign: TextAlign.center,
-                              style: Theme.of(context).textTheme.bodyMedium,
-                            ),
-                          ],
-                        ),
+                      child: MediCareEmptyState(
+                        icon: Icons.medication_liquid_rounded,
+                        title: meds.isEmpty
+                            ? 'No medicines added yet'
+                            : 'No reminders scheduled today',
+                        subtitle:
+                            'Tap Add Medicine or the center Scan button to set up your first reminder.',
                       ),
                     );
                   }
@@ -462,14 +492,11 @@ class DashboardScreen extends ConsumerWidget {
             status: status,
           );
       if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              status == 'completed'
-                  ? 'Marked ${item.medicineName} as taken.'
-                  : 'Skipped ${item.medicineName}.',
-            ),
-          ),
+        showMediCareSuccessSnackBar(
+          context,
+          status == 'completed'
+              ? 'Marked ${item.medicineName} as taken.'
+              : 'Skipped ${item.medicineName}.',
         );
       }
     } catch (e) {
@@ -546,8 +573,8 @@ class _NextReminderCard extends StatelessWidget {
             Row(
               children: [
                 Container(
-                  width: 50,
-                  height: 50,
+                  width: 48,
+                  height: 48,
                   decoration: BoxDecoration(
                     color: isDark ? AppTheme.darkBackground : AppTheme.softWhite,
                     borderRadius: BorderRadius.circular(14),
@@ -555,7 +582,7 @@ class _NextReminderCard extends StatelessWidget {
                   child: const Icon(
                     Icons.medication_rounded,
                     color: AppTheme.primaryTeal,
-                    size: 28,
+                    size: 26,
                   ),
                 ),
                 const SizedBox(width: 12),
@@ -635,7 +662,7 @@ class _StatPill extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
         child: Column(
           children: [
-            Icon(icon, color: color, size: 22),
+            Icon(icon, color: color, size: 21),
             const SizedBox(height: 4),
             Text(
               value,
