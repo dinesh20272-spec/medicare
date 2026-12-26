@@ -12,6 +12,7 @@ CANONICAL_REDIRECTS = {
     "/how-it-works": "/how-it-works.html",
     "/about": "/about.html",
     "/privacy": "/privacy.html",
+    "/terms": "/terms.html",
     "/contact": "/contact.html",
 }
 
@@ -26,6 +27,8 @@ class SpaHandler(http.server.SimpleHTTPRequestHandler):
         **http.server.SimpleHTTPRequestHandler.extensions_map,
         ".xml": "application/xml; charset=utf-8",
         ".txt": "text/plain; charset=utf-8",
+        ".css": "text/css; charset=utf-8",
+        ".js": "application/javascript; charset=utf-8",
     }
 
     def __init__(self, *args, **kwargs):
@@ -35,6 +38,8 @@ class SpaHandler(http.server.SimpleHTTPRequestHandler):
         clean = self.path.split("?", 1)[0]
         if clean in ("/sitemap.xml", "/robots.txt"):
             self.send_header("Cache-Control", "public, max-age=300")
+        elif clean.endswith((".css", ".png", ".jpg", ".svg", ".ico")):
+            self.send_header("Cache-Control", "public, max-age=3600")
         else:
             self.send_header("Cache-Control", "no-cache, no-store, must-revalidate")
             self.send_header("Pragma", "no-cache")
@@ -51,8 +56,16 @@ class SpaHandler(http.server.SimpleHTTPRequestHandler):
         return False
 
     def _rewrite_path(self):
-        clean = self.path.split("?", 1)[0].rstrip("/")
-        rel = clean.lstrip("/")
+        clean = self.path.split("?", 1)[0]
+        if clean in ("/", "/index.html"):
+            landing_path = os.path.join(WEB_DIR, "landing.html")
+            if os.path.exists(landing_path):
+                self.path = "/landing.html"
+                return
+        if clean in ("/app", "/app/"):
+            self.path = "/index.html"
+            return
+        rel = clean.rstrip("/").lstrip("/")
         full_path = os.path.join(WEB_DIR, rel)
         if rel and not os.path.exists(full_path):
             self.path = "/index.html"
