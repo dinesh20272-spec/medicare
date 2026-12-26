@@ -12,6 +12,7 @@ import '../../features/medicines/presentation/medicine_verification_screen.dart'
 import '../../features/medicines/presentation/scan_medicine_screen.dart';
 import '../../features/onboarding/presentation/onboarding_screen.dart';
 import '../../features/reminders/presentation/history_screen.dart';
+import '../../features/settings/presentation/profile_screen.dart';
 import '../../features/settings/presentation/settings_screen.dart';
 import '../providers/app_providers.dart';
 
@@ -100,6 +101,10 @@ final routerProvider = Provider<GoRouter>((ref) {
           GoRoute(
             path: '/family',
             builder: (context, state) => const FamilyCareScreen(),
+          ),
+          GoRoute(
+            path: '/profile',
+            builder: (context, state) => const ProfileScreen(),
           ),
           GoRoute(
             path: '/settings',

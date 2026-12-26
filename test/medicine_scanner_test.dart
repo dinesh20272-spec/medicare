@@ -147,6 +147,18 @@ Augmentin
       expect(data.extractionReason, isNotEmpty);
     });
 
+    test('rejects short OCR fragment Sm as medicine brand name', () {
+      const noisyOcr = '''
+Sm
+QuraNex-500 Tablets
+500 mg
+''';
+      final data = MedicineLabelParser.parse(noisyOcr);
+      expect(data.brandName, isNot('Sm'));
+      expect(data.brandName, 'QuraNex-500');
+      expect(data.strength, '500 mg');
+    });
+
     test('returns empty unverified fields for unreadable text', () {
       final data = MedicineLabelParser.parse('');
       expect(data.brandName, isNull);

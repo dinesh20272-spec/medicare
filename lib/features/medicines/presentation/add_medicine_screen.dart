@@ -404,7 +404,7 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
                             textCapitalization: TextCapitalization.words,
                             decoration: const InputDecoration(
                               labelText: 'Medicine Name *',
-                              hintText: 'e.g. Dolo 650',
+                              hintText: 'Enter medicine name',
                               prefixIcon: Icon(Icons.medication_outlined),
                             ),
                             validator: (v) {
@@ -421,7 +421,7 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
                             textCapitalization: TextCapitalization.words,
                             decoration: const InputDecoration(
                               labelText: 'Generic Name (optional)',
-                              hintText: 'e.g. Paracetamol',
+                              hintText: 'Enter active ingredient',
                               prefixIcon: Icon(Icons.biotech_outlined),
                             ),
                           ),
@@ -431,27 +431,28 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
                             textInputAction: TextInputAction.next,
                             decoration: const InputDecoration(
                               labelText: 'Strength (optional)',
-                              hintText: 'e.g. 650 mg',
+                              hintText: 'e.g. 500 mg',
                               prefixIcon: Icon(Icons.science_outlined),
                             ),
                           ),
-                          const SizedBox(height: 14),
-                          Text(
-                            'Medicine Type',
-                            style: Theme.of(context).textTheme.titleMedium,
-                          ),
-                          const SizedBox(height: 8),
-                          Wrap(
-                            spacing: 8,
-                            runSpacing: 6,
-                            children: _medicineTypes.map((type) {
-                              return ChoiceChip(
-                                label: Text(type),
-                                selected: _medicineType == type,
-                                onSelected: (_) =>
-                                    setState(() => _medicineType = type),
-                              );
-                            }).toList(),
+                          const SizedBox(height: 12),
+                          DropdownButtonFormField<String>(
+                            initialValue: _medicineType,
+                            decoration: const InputDecoration(
+                              labelText: 'Medicine Type',
+                              prefixIcon: Icon(Icons.category_outlined),
+                            ),
+                            items: _medicineTypes
+                                .map((type) => DropdownMenuItem(
+                                      value: type,
+                                      child: Text(type),
+                                    ))
+                                .toList(),
+                            onChanged: (v) {
+                              if (v != null) {
+                                setState(() => _medicineType = v);
+                              }
+                            },
                           ),
                           const SizedBox(height: 12),
                           TextFormField(
@@ -491,7 +492,7 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
                           ),
                           const SizedBox(height: 12),
                           Text(
-                            'Quick Schedule (Morning / Afternoon / Evening)',
+                            'Quick Schedule (Morning / Afternoon / Night)',
                             style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                                   fontWeight: FontWeight.w600,
                                 ),
@@ -504,7 +505,7 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
                               for (final slot in const {
                                 'Morning (08:00)': '08:00',
                                 'Afternoon (13:00)': '13:00',
-                                'Evening (20:00)': '20:00',
+                                'Night (20:00)': '20:00',
                               }.entries)
                                 FilterChip(
                                   label: Text(slot.key),

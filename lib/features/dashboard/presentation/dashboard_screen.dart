@@ -28,14 +28,25 @@ class DashboardScreen extends ConsumerWidget {
     final pending = todayItems.where((i) => i.status == 'pending').toList();
     final completed = todayItems.where((i) => i.status == 'completed').toList();
     final missed = pending
-        .where((i) => i.scheduledTime.isBefore(now.subtract(const Duration(minutes: 30))))
+        .where((i) =>
+            i.scheduledTime.isBefore(now.subtract(const Duration(minutes: 30))))
         .toList();
     final upcoming = pending
-        .where((i) => !i.scheduledTime.isBefore(now.subtract(const Duration(minutes: 30))))
+        .where((i) =>
+            !i.scheduledTime.isBefore(now.subtract(const Duration(minutes: 30))))
         .toList();
     final nextReminder = upcoming.isNotEmpty
         ? upcoming.first
         : (pending.isNotEmpty ? pending.first : null);
+
+    // Group today's schedule by time of day
+    final morning =
+        todayItems.where((i) => i.scheduledTime.hour < 12).toList();
+    final afternoon = todayItems
+        .where((i) => i.scheduledTime.hour >= 12 && i.scheduledTime.hour < 17)
+        .toList();
+    final night =
+        todayItems.where((i) => i.scheduledTime.hour >= 17).toList();
 
     final displayName = (profile?.displayName.isNotEmpty ?? false)
         ? profile!.displayName
@@ -44,47 +55,115 @@ class DashboardScreen extends ConsumerWidget {
             : 'there';
 
     return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 36),
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 36),
       child: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 640),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              // Top bar: Logo + Notifications
               Row(
                 children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          '${_greeting()}, $displayName',
-                          style: Theme.of(context).textTheme.headlineMedium,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          DateFormat('EEEE, MMM d').format(now),
-                          style:
-                              Theme.of(context).textTheme.bodyMedium?.copyWith(
-                                    color: Colors.grey[600],
-                                  ),
-                        ),
-                      ],
+                  Container(
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      gradient: AppTheme.brandGradient,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: const Icon(
+                      Icons.medical_services_rounded,
+                      color: Colors.white,
+                      size: 22,
                     ),
                   ),
+                  const SizedBox(width: 10),
+                  Text(
+                    AppConstants.appName,
+                    style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                          fontWeight: FontWeight.w800,
+                          color: AppTheme.primaryTeal,
+                        ),
+                  ),
+                  const Spacer(),
                   IconButton.filledTonal(
-                    onPressed: () => context.go('/settings'),
-                    tooltip: 'Profile & Settings',
-                    icon: const Icon(Icons.person_outline_rounded),
+                    onPressed: () => context.go('/history'),
+                    tooltip: 'Reminder Activity',
+                    icon: const Icon(Icons.notifications_outlined),
                   ),
                 ],
               ),
               const SizedBox(height: 16),
+              // Greeting card
+              Container(
+                padding: const EdgeInsets.all(18),
+                decoration: BoxDecoration(
+                  gradient: AppTheme.headerGradient,
+                  borderRadius: BorderRadius.circular(24),
+                  boxShadow: AppTheme.softShadow,
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            _greeting(),
+                            style: TextStyle(
+                              color: Colors.white.withValues(alpha: 0.88),
+                              fontSize: 14,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            displayName,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 24,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: -0.3,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            DateFormat('EEEE, MMMM d').format(now),
+                            style: TextStyle(
+                              color: Colors.white.withValues(alpha: 0.86),
+                              fontSize: 13,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Container(
+                      width: 60,
+                      height: 60,
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.18),
+                        borderRadius: BorderRadius.circular(18),
+                      ),
+                      child: const Icon(
+                        Icons.health_and_safety_rounded,
+                        color: Colors.white,
+                        size: 34,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 16),
+              // Next Medicine Card
               if (nextReminder != null) ...[
                 _NextReminderCard(
                   item: nextReminder,
+                  onViewDetails: () =>
+                      _showReminderDetails(context, ref, nextReminder),
                   onComplete: () =>
                       _markReminder(context, ref, nextReminder, 'completed'),
                   onSkip: () =>
@@ -92,13 +171,46 @@ class DashboardScreen extends ConsumerWidget {
                 ),
                 const SizedBox(height: 14),
               ],
+              // Statistics row: Taken / Upcoming / Missed
+              Row(
+                children: [
+                  Expanded(
+                    child: _StatPill(
+                      label: 'Taken',
+                      value: '${completed.length}',
+                      icon: Icons.check_circle_rounded,
+                      color: AppTheme.successGreen,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: _StatPill(
+                      label: 'Upcoming',
+                      value: '${upcoming.length}',
+                      icon: Icons.schedule_rounded,
+                      color: AppTheme.primaryTeal,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: _StatPill(
+                      label: 'Missed',
+                      value: '${missed.length}',
+                      icon: Icons.warning_amber_rounded,
+                      color: AppTheme.dangerRed,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              // Action buttons
               Row(
                 children: [
                   Expanded(
                     child: FilledButton.icon(
                       onPressed: () => context.push('/medicines/add'),
                       icon: const Icon(Icons.add_rounded),
-                      label: const Text('Quick Add'),
+                      label: const Text('Add Medicine'),
                     ),
                   ),
                   const SizedBox(width: 10),
@@ -117,42 +229,6 @@ class DashboardScreen extends ConsumerWidget {
                   ),
                 ],
               ),
-              const SizedBox(height: 16),
-              GridView.count(
-                crossAxisCount: 2,
-                crossAxisSpacing: 10,
-                mainAxisSpacing: 10,
-                childAspectRatio: 2.05,
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                children: [
-                  _StatCard(
-                    label: 'Upcoming',
-                    value: '${upcoming.length}',
-                    icon: Icons.schedule_rounded,
-                    color: AppTheme.primaryTeal,
-                  ),
-                  _StatCard(
-                    label: 'Completed',
-                    value: '${completed.length}',
-                    icon: Icons.check_circle_outline_rounded,
-                    color: AppTheme.successGreen,
-                  ),
-                  _StatCard(
-                    label: 'Missed',
-                    value: '${missed.length}',
-                    icon: Icons.warning_amber_rounded,
-                    color: AppTheme.dangerRed,
-                  ),
-                  _StatCard(
-                    label: 'History',
-                    value: 'View Log',
-                    icon: Icons.history_rounded,
-                    color: AppTheme.secondaryBlue,
-                    onTap: () => context.go('/history'),
-                  ),
-                ],
-              ),
               const SizedBox(height: 22),
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -163,7 +239,7 @@ class DashboardScreen extends ConsumerWidget {
                   ),
                   TextButton(
                     onPressed: () => context.go('/medicines'),
-                    child: const Text('All Medicines'),
+                    child: const Text('All Meds'),
                   ),
                 ],
               ),
@@ -185,15 +261,24 @@ class DashboardScreen extends ConsumerWidget {
                   if (todayItems.isEmpty) {
                     return Card(
                       child: Padding(
-                        padding: const EdgeInsets.all(24),
+                        padding: const EdgeInsets.all(26),
                         child: Column(
                           children: [
-                            const Icon(
-                              Icons.medication_liquid_rounded,
-                              size: 46,
-                              color: AppTheme.primaryTeal,
+                            Container(
+                              width: 58,
+                              height: 58,
+                              decoration: BoxDecoration(
+                                color: AppTheme.primaryTeal
+                                    .withValues(alpha: 0.1),
+                                shape: BoxShape.circle,
+                              ),
+                              child: const Icon(
+                                Icons.medication_liquid_rounded,
+                                size: 32,
+                                color: AppTheme.primaryTeal,
+                              ),
                             ),
-                            const SizedBox(height: 10),
+                            const SizedBox(height: 12),
                             Text(
                               meds.isEmpty
                                   ? 'No medicines added yet'
@@ -202,7 +287,7 @@ class DashboardScreen extends ConsumerWidget {
                             ),
                             const SizedBox(height: 6),
                             Text(
-                              'Tap Quick Add or the center Scan button to add your first medicine.',
+                              'Tap Add Medicine or the center Scan button to set up your first reminder.',
                               textAlign: TextAlign.center,
                               style: Theme.of(context).textTheme.bodyMedium,
                             ),
@@ -212,20 +297,41 @@ class DashboardScreen extends ConsumerWidget {
                     );
                   }
                   return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      for (final item in todayItems) ...[
-                        _ReminderRowCard(
-                          item: item,
-                          isMissed: item.status == 'pending' &&
-                              item.scheduledTime.isBefore(
-                                  now.subtract(const Duration(minutes: 30))),
-                          onComplete: () =>
+                      if (morning.isNotEmpty)
+                        _ScheduleGroup(
+                          title: 'Morning',
+                          icon: Icons.wb_sunny_outlined,
+                          items: morning,
+                          now: now,
+                          onComplete: (item) =>
                               _markReminder(context, ref, item, 'completed'),
-                          onSkip: () =>
+                          onSkip: (item) =>
                               _markReminder(context, ref, item, 'skipped'),
                         ),
-                        const SizedBox(height: 10),
-                      ],
+                      if (afternoon.isNotEmpty)
+                        _ScheduleGroup(
+                          title: 'Afternoon',
+                          icon: Icons.light_mode_outlined,
+                          items: afternoon,
+                          now: now,
+                          onComplete: (item) =>
+                              _markReminder(context, ref, item, 'completed'),
+                          onSkip: (item) =>
+                              _markReminder(context, ref, item, 'skipped'),
+                        ),
+                      if (night.isNotEmpty)
+                        _ScheduleGroup(
+                          title: 'Night',
+                          icon: Icons.nights_stay_outlined,
+                          items: night,
+                          now: now,
+                          onComplete: (item) =>
+                              _markReminder(context, ref, item, 'completed'),
+                          onSkip: (item) =>
+                              _markReminder(context, ref, item, 'skipped'),
+                        ),
                     ],
                   );
                 },
@@ -257,6 +363,90 @@ class DashboardScreen extends ConsumerWidget {
     );
   }
 
+  void _showReminderDetails(
+    BuildContext context,
+    WidgetRef ref,
+    TodayReminderItem item,
+  ) {
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => Padding(
+        padding: const EdgeInsets.fromLTRB(24, 4, 24, 28),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Container(
+                  width: 48,
+                  height: 48,
+                  decoration: BoxDecoration(
+                    color: AppTheme.primaryTeal.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: const Icon(Icons.medication_rounded,
+                      color: AppTheme.primaryTeal, size: 28),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        item.medicineName,
+                        style: Theme.of(ctx).textTheme.titleLarge,
+                      ),
+                      Text(
+                        'Scheduled at ${DateFormat.jm().format(item.scheduledTime)}',
+                        style: Theme.of(ctx).textTheme.bodyMedium,
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            if (item.strength != null && item.strength!.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Text('Strength: ${item.strength}'),
+              ),
+            if (item.instructions != null && item.instructions!.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Text('Instructions: ${item.instructions}'),
+              ),
+            const SizedBox(height: 14),
+            Row(
+              children: [
+                Expanded(
+                  child: FilledButton.icon(
+                    onPressed: () {
+                      Navigator.pop(ctx);
+                      _markReminder(context, ref, item, 'completed');
+                    },
+                    icon: const Icon(Icons.check_rounded),
+                    label: const Text('Mark Taken'),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                OutlinedButton(
+                  onPressed: () {
+                    Navigator.pop(ctx);
+                    _markReminder(context, ref, item, 'skipped');
+                  },
+                  child: const Text('Skip'),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Future<void> _markReminder(
     BuildContext context,
     WidgetRef ref,
@@ -276,7 +466,7 @@ class DashboardScreen extends ConsumerWidget {
           SnackBar(
             content: Text(
               status == 'completed'
-                  ? 'Marked ${item.medicineName} as completed.'
+                  ? 'Marked ${item.medicineName} as taken.'
                   : 'Skipped ${item.medicineName}.',
             ),
           ),
@@ -294,176 +484,233 @@ class DashboardScreen extends ConsumerWidget {
 
 class _NextReminderCard extends StatelessWidget {
   final TodayReminderItem item;
+  final VoidCallback onViewDetails;
   final VoidCallback onComplete;
   final VoidCallback onSkip;
 
   const _NextReminderCard({
     required this.item,
+    required this.onViewDetails,
     required this.onComplete,
     required this.onSkip,
   });
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          colors: [AppTheme.primaryTeal, AppTheme.secondaryBlue],
-        ),
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              const Icon(Icons.notifications_active_rounded,
-                  color: Colors.white, size: 20),
-              const SizedBox(width: 8),
-              const Text(
-                'NEXT REMINDER',
-                style: TextStyle(
-                  color: Colors.white70,
-                  fontWeight: FontWeight.w700,
-                  fontSize: 12,
-                  letterSpacing: 0.8,
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: AppTheme.primaryTeal.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.notifications_active_rounded,
+                          color: AppTheme.primaryTeal, size: 15),
+                      SizedBox(width: 5),
+                      Text(
+                        'NEXT MEDICINE',
+                        style: TextStyle(
+                          color: AppTheme.primaryTeal,
+                          fontWeight: FontWeight.w800,
+                          fontSize: 11,
+                          letterSpacing: 0.6,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-              const Spacer(),
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                decoration: BoxDecoration(
-                  color: Colors.white24,
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                child: Text(
+                const Spacer(),
+                Text(
                   DateFormat.jm().format(item.scheduledTime),
                   style: const TextStyle(
-                    color: Colors.white,
-                    fontWeight: FontWeight.w700,
+                    fontWeight: FontWeight.w800,
+                    fontSize: 15,
+                    color: AppTheme.primaryTeal,
                   ),
                 ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Text(
-            item.medicineName,
-            style: const TextStyle(
-              color: Colors.white,
-              fontSize: 21,
-              fontWeight: FontWeight.w700,
+              ],
             ),
-          ),
-          if (item.strength != null && item.strength!.isNotEmpty) ...[
-            const SizedBox(height: 2),
-            Text(
-              item.strength!,
-              style: const TextStyle(color: Colors.white70, fontSize: 14.5),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Container(
+                  width: 50,
+                  height: 50,
+                  decoration: BoxDecoration(
+                    color: isDark ? AppTheme.darkBackground : AppTheme.softWhite,
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: const Icon(
+                    Icons.medication_rounded,
+                    color: AppTheme.primaryTeal,
+                    size: 28,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        item.medicineName,
+                        style: Theme.of(context).textTheme.titleLarge,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      if (item.strength != null && item.strength!.isNotEmpty)
+                        Text(
+                          item.strength!,
+                          style: Theme.of(context).textTheme.bodyMedium,
+                        ),
+                    ],
+                  ),
+                ),
+              ],
             ),
-          ],
-          if (item.instructions != null && item.instructions!.isNotEmpty) ...[
-            const SizedBox(height: 4),
-            Text(
-              item.instructions!,
-              style: const TextStyle(color: Colors.white, fontSize: 13.5),
-            ),
-          ],
-          const SizedBox(height: 14),
-          Row(
-            children: [
-              Expanded(
-                child: ElevatedButton.icon(
-                  onPressed: onComplete,
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: Colors.white,
-                    foregroundColor: AppTheme.primaryTeal,
+            const SizedBox(height: 14),
+            Row(
+              children: [
+                Expanded(
+                  child: FilledButton.icon(
+                    onPressed: onComplete,
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size(0, 46),
+                    ),
+                    icon: const Icon(Icons.check_rounded, size: 18),
+                    label: const Text('Take Now'),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                OutlinedButton(
+                  onPressed: onViewDetails,
+                  style: OutlinedButton.styleFrom(
                     minimumSize: const Size(0, 46),
                   ),
-                  icon: const Icon(Icons.check_rounded),
-                  label: const Text('Take Now'),
+                  child: const Text('View Details'),
                 ),
-              ),
-              const SizedBox(width: 10),
-              OutlinedButton(
-                onPressed: onSkip,
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: Colors.white,
-                  side: const BorderSide(color: Colors.white70),
-                  minimumSize: const Size(82, 46),
+                const SizedBox(width: 4),
+                IconButton(
+                  onPressed: onSkip,
+                  tooltip: 'Skip',
+                  icon: const Icon(Icons.close_rounded),
                 ),
-                child: const Text('Skip'),
-              ),
-            ],
-          ),
-        ],
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }
 }
 
-class _StatCard extends StatelessWidget {
+class _StatPill extends StatelessWidget {
   final String label;
   final String value;
   final IconData icon;
   final Color color;
-  final VoidCallback? onTap;
 
-  const _StatCard({
+  const _StatPill({
     required this.label,
     required this.value,
     required this.icon,
     required this.color,
-    this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
     return Card(
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(18),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-          child: Row(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
+        child: Column(
+          children: [
+            Icon(icon, color: color, size: 22),
+            const SizedBox(height: 4),
+            Text(
+              value,
+              style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                    color: color,
+                    fontWeight: FontWeight.w800,
+                  ),
+            ),
+            Text(
+              label,
+              style: Theme.of(context).textTheme.bodySmall,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ScheduleGroup extends StatelessWidget {
+  final String title;
+  final IconData icon;
+  final List<TodayReminderItem> items;
+  final DateTime now;
+  final ValueChanged<TodayReminderItem> onComplete;
+  final ValueChanged<TodayReminderItem> onSkip;
+
+  const _ScheduleGroup({
+    required this.title,
+    required this.icon,
+    required this.items,
+    required this.now,
+    required this.onComplete,
+    required this.onSkip,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
             children: [
-              Container(
-                width: 38,
-                height: 38,
-                decoration: BoxDecoration(
-                  color: color.withValues(alpha: 0.14),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Icon(icon, color: color, size: 20),
+              Icon(icon, size: 18, color: AppTheme.primaryTeal),
+              const SizedBox(width: 6),
+              Text(
+                title,
+                style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
               ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      value,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                            fontWeight: FontWeight.w700,
-                          ),
-                    ),
-                    Text(
-                      label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.bodySmall,
-                    ),
-                  ],
-                ),
+              const SizedBox(width: 6),
+              Text(
+                '(${items.length})',
+                style: Theme.of(context).textTheme.bodySmall,
               ),
             ],
           ),
-        ),
+          const SizedBox(height: 8),
+          for (final item in items) ...[
+            _ReminderRowCard(
+              item: item,
+              isMissed: item.status == 'pending' &&
+                  item.scheduledTime
+                      .isBefore(now.subtract(const Duration(minutes: 30))),
+              onComplete: () => onComplete(item),
+              onSkip: () => onSkip(item),
+            ),
+            const SizedBox(height: 8),
+          ],
+        ],
       ),
     );
   }
@@ -489,7 +736,7 @@ class _ReminderRowCard extends StatelessWidget {
 
     return Card(
       child: Padding(
-        padding: const EdgeInsets.all(14),
+        padding: const EdgeInsets.all(12),
         child: Row(
           children: [
             Container(
@@ -504,7 +751,7 @@ class _ReminderRowCard extends StatelessWidget {
                 style: TextStyle(
                   color: isMissed ? AppTheme.dangerRed : AppTheme.primaryTeal,
                   fontWeight: FontWeight.w700,
-                  fontSize: 13,
+                  fontSize: 12.5,
                 ),
               ),
             ),
@@ -541,13 +788,13 @@ class _ReminderRowCard extends StatelessWidget {
             if (isDone)
               const Chip(
                 avatar: Icon(Icons.check_circle,
-                    color: AppTheme.successGreen, size: 18),
-                label: Text('Done'),
+                    color: AppTheme.successGreen, size: 17),
+                label: Text('Taken'),
               )
             else if (isSkipped)
               const Chip(
                 avatar: Icon(Icons.skip_next,
-                    color: AppTheme.warningAmber, size: 18),
+                    color: AppTheme.warningAmber, size: 17),
                 label: Text('Skipped'),
               )
             else
@@ -556,14 +803,14 @@ class _ReminderRowCard extends StatelessWidget {
                 children: [
                   IconButton.filled(
                     onPressed: onComplete,
-                    tooltip: 'Mark completed',
-                    icon: const Icon(Icons.check_rounded),
+                    tooltip: 'Mark taken',
+                    icon: const Icon(Icons.check_rounded, size: 20),
                   ),
                   const SizedBox(width: 4),
                   IconButton.outlined(
                     onPressed: onSkip,
                     tooltip: 'Skip reminder',
-                    icon: const Icon(Icons.close_rounded),
+                    icon: const Icon(Icons.close_rounded, size: 20),
                   ),
                 ],
               ),

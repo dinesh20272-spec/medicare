@@ -82,7 +82,7 @@ class _ScanMedicineScreenState extends State<ScanMedicineScreen> {
       if (mounted) {
         setState(() {
           _cameraError =
-              'Camera permission was denied. Please enable camera access in Android Settings or use Upload Image.';
+              'Camera permission was denied. Enable camera access in Android Settings or select from Gallery.';
         });
       }
       return;
@@ -90,7 +90,7 @@ class _ScanMedicineScreenState extends State<ScanMedicineScreen> {
     final picked = await _picker.pickImage(
       source: ImageSource.camera,
       preferredCameraDevice: preferred,
-      imageQuality: 90,
+      imageQuality: 92,
       maxWidth: 1600,
     );
     if (picked == null || !mounted) return;
@@ -106,7 +106,7 @@ class _ScanMedicineScreenState extends State<ScanMedicineScreen> {
   Future<void> _uploadImage() async {
     final picked = await _picker.pickImage(
       source: ImageSource.gallery,
-      imageQuality: 90,
+      imageQuality: 92,
       maxWidth: 1600,
     );
     if (picked == null || !mounted) return;
@@ -175,59 +175,104 @@ class _ScanMedicineScreenState extends State<ScanMedicineScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Scan Your Medicine'),
-        leading: IconButton(
-          icon: const Icon(Icons.close),
-          tooltip: 'Cancel',
-          onPressed: () {
-            _webCam.stop();
-            context.pop();
-          },
-        ),
-      ),
-      body: Center(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(20),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 680),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  'Place the medicine packaging inside the scanning frame.',
-                  textAlign: TextAlign.center,
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-                const SizedBox(height: 16),
-                if (_capturedBytes != null)
-                  _buildPostCapturePreview()
-                else if (kIsWeb)
-                  _buildWebCameraView()
-                else
-                  _buildMobileCameraLauncher(),
-              ],
+      backgroundColor: AppTheme.darkBackground,
+      body: SafeArea(
+        child: Column(
+          children: [
+            // Dark top bar
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              child: Row(
+                children: [
+                  IconButton(
+                    icon: const Icon(Icons.close_rounded, color: Colors.white),
+                    tooltip: 'Cancel',
+                    onPressed: () {
+                      _webCam.stop();
+                      context.pop();
+                    },
+                  ),
+                  const Expanded(
+                    child: Text(
+                      'Scan Your Medicine',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 18,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  if (kIsWeb && _webCam.torchSupported)
+                    IconButton(
+                      icon: Icon(
+                        _webCam.torchEnabled
+                            ? Icons.flash_on_rounded
+                            : Icons.flash_off_rounded,
+                        color: _webCam.torchEnabled
+                            ? AppTheme.secondaryEmerald
+                            : Colors.white,
+                      ),
+                      tooltip: 'Toggle Flash',
+                      onPressed: () async {
+                        await _webCam.toggleTorch();
+                        setState(() {});
+                      },
+                    )
+                  else
+                    const SizedBox(width: 48),
+                ],
+              ),
             ),
-          ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 24),
+              child: Text(
+                _capturedBytes != null
+                    ? 'Review your photo before analysing the medicine label.'
+                    : 'Place the back of the medicine strip or package inside the teal frame.',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: Colors.white.withValues(alpha: 0.78),
+                  fontSize: 13.5,
+                ),
+              ),
+            ),
+            const SizedBox(height: 14),
+            // Main preview area
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: _capturedBytes != null
+                    ? _buildPostCaptureView()
+                    : kIsWeb
+                        ? _buildWebCameraView()
+                        : _buildNativeCameraView(),
+              ),
+            ),
+            // Bottom control bar
+            _buildBottomControls(),
+          ],
         ),
       ),
     );
   }
 
   Widget _buildWebCameraView() {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (_webCam.devices.length > 1) ...[
-              DropdownButtonFormField<String>(
-                initialValue: _selectedDeviceId,
-                decoration: const InputDecoration(
-                  labelText: 'Select Camera',
-                  prefixIcon: Icon(Icons.videocam_outlined),
-                ),
+    return Column(
+      children: [
+        if (_webCam.devices.length > 1) ...[
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            decoration: BoxDecoration(
+              color: Colors.white10,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: DropdownButtonHideUnderline(
+              child: DropdownButton<String>(
+                isExpanded: true,
+                dropdownColor: AppTheme.darkSurface,
+                value: _selectedDeviceId,
+                style: const TextStyle(color: Colors.white),
                 items: _webCam.devices
                     .map((d) => DropdownMenuItem(
                           value: d.deviceId,
@@ -241,264 +286,355 @@ class _ScanMedicineScreenState extends State<ScanMedicineScreen> {
                   }
                 },
               ),
-              const SizedBox(height: 12),
-            ],
-            AspectRatio(
-              aspectRatio: 4 / 3,
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(14),
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    if (_cameraError == null)
-                      HtmlElementView(viewType: _webCam.viewType)
-                    else
-                      Container(
-                        color: Colors.black87,
-                        padding: const EdgeInsets.all(20),
-                        alignment: Alignment.center,
-                        child: Text(
+            ),
+          ),
+          const SizedBox(height: 10),
+        ],
+        Expanded(
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(24),
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                if (_cameraError == null)
+                  HtmlElementView(viewType: _webCam.viewType)
+                else
+                  Container(
+                    color: Colors.black54,
+                    padding: const EdgeInsets.all(24),
+                    alignment: Alignment.center,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(Icons.videocam_off_outlined,
+                            color: Colors.white70, size: 48),
+                        const SizedBox(height: 12),
+                        Text(
                           _cameraError!,
                           textAlign: TextAlign.center,
                           style: const TextStyle(color: Colors.white),
                         ),
-                      ),
-                    if (_cameraReady)
-                      IgnorePointer(
-                        child: Container(
-                          margin: const EdgeInsets.all(24),
-                          decoration: BoxDecoration(
-                            border: Border.all(
-                              color: AppTheme.primaryTeal,
-                              width: 3,
-                            ),
-                            borderRadius: BorderRadius.circular(16),
+                        const SizedBox(height: 16),
+                        OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: Colors.white,
+                            side: const BorderSide(color: Colors.white54),
                           ),
+                          onPressed: () =>
+                              _initWebCamera(deviceId: _selectedDeviceId),
+                          icon: const Icon(Icons.refresh_rounded),
+                          label: const Text('Retry Camera'),
                         ),
-                      ),
-                    if (_initializing)
-                      Container(
-                        color: Colors.black45,
-                        alignment: Alignment.center,
-                        child: const CircularProgressIndicator(
-                          color: Colors.white,
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(height: 16),
-            Wrap(
-              spacing: 10,
-              runSpacing: 10,
-              alignment: WrapAlignment.center,
-              children: [
-                FilledButton.icon(
-                  onPressed: _cameraReady ? _captureWeb : null,
-                  icon: const Icon(Icons.camera_alt_rounded),
-                  label: const Text('Capture Image'),
-                ),
-                if (_webCam.devices.length > 1)
-                  OutlinedButton.icon(
-                    onPressed: () {
-                      final nextIdx =
-                          (_webCam.currentDeviceIndex + 1) %
-                              _webCam.devices.length;
-                      _webCam.currentDeviceIndex = nextIdx;
-                      final nextId = _webCam.devices[nextIdx].deviceId;
-                      setState(() => _selectedDeviceId = nextId);
-                      _initWebCamera(deviceId: nextId);
-                    },
-                    icon: const Icon(Icons.cameraswitch_outlined),
-                    label: const Text('Switch Camera'),
+                      ],
+                    ),
                   ),
-                if (_webCam.torchSupported)
-                  OutlinedButton.icon(
-                    onPressed: () async {
-                      await _webCam.toggleTorch();
-                      setState(() {});
-                    },
-                    icon: Icon(_webCam.torchEnabled
-                        ? Icons.flash_on_rounded
-                        : Icons.flash_off_rounded),
-                    label: Text(_webCam.torchEnabled ? 'Flash On' : 'Flash Off'),
+                if (_cameraReady) const _TealScannerFrame(),
+                if (_initializing)
+                  Container(
+                    color: Colors.black54,
+                    alignment: Alignment.center,
+                    child: const CircularProgressIndicator(
+                      color: AppTheme.secondaryEmerald,
+                    ),
                   ),
-                OutlinedButton.icon(
-                  onPressed: _uploadImage,
-                  icon: const Icon(Icons.upload_file_outlined),
-                  label: const Text('Upload Image'),
-                ),
-                if (_cameraError != null)
-                  OutlinedButton.icon(
-                    onPressed: () => _initWebCamera(deviceId: _selectedDeviceId),
-                    icon: const Icon(Icons.refresh_rounded),
-                    label: const Text('Retry Camera'),
-                  ),
-                TextButton(
-                  onPressed: () {
-                    _webCam.stop();
-                    context.pop();
-                  },
-                  child: const Text('Cancel'),
-                ),
               ],
             ),
-          ],
+          ),
         ),
-      ),
+      ],
     );
   }
 
-  Widget _buildMobileCameraLauncher() {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Container(
-              height: 200,
-              decoration: BoxDecoration(
-                color: AppTheme.primaryTeal.withValues(alpha: 0.07),
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(
-                  color: AppTheme.primaryTeal,
-                  width: 2,
-                ),
-              ),
-              child: const Column(
-                mainAxisAlignment: MainAxisAlignment.center,
+  Widget _buildNativeCameraView() {
+    return Container(
+      width: double.infinity,
+      decoration: BoxDecoration(
+        color: Colors.black,
+        borderRadius: BorderRadius.circular(24),
+      ),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          const _TealScannerFrame(),
+          Center(
+            child: Padding(
+              padding: const EdgeInsets.all(28),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(Icons.document_scanner_outlined,
-                      size: 56, color: AppTheme.primaryTeal),
-                  SizedBox(height: 10),
-                  Text('Ready to scan medicine packaging'),
+                  Container(
+                    width: 72,
+                    height: 72,
+                    decoration: BoxDecoration(
+                      color: AppTheme.primaryTeal.withValues(alpha: 0.2),
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(
+                      Icons.document_scanner_rounded,
+                      color: AppTheme.secondaryEmerald,
+                      size: 38,
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  const Text(
+                    'Rear Camera Ready',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 18,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Hold steady in good light so the brand name and strength are sharp.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: Colors.white.withValues(alpha: 0.72),
+                      fontSize: 13.5,
+                    ),
+                  ),
+                  if (_cameraError != null) ...[
+                    const SizedBox(height: 14),
+                    Text(
+                      _cameraError!,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(color: AppTheme.dangerRed),
+                    ),
+                  ],
                 ],
               ),
             ),
-            if (_cameraError != null) ...[
-              const SizedBox(height: 12),
-              Text(
-                _cameraError!,
-                style: const TextStyle(color: AppTheme.dangerRed),
-              ),
-            ],
-            const SizedBox(height: 18),
-            FilledButton.icon(
-              onPressed: () =>
-                  _pickNativeCamera(preferred: CameraDevice.rear),
-              icon: const Icon(Icons.camera_alt_rounded),
-              label: const Text('Open Rear Camera'),
-            ),
-            const SizedBox(height: 10),
-            OutlinedButton.icon(
-              onPressed: () =>
-                  _pickNativeCamera(preferred: CameraDevice.front),
-              icon: const Icon(Icons.camera_front_outlined),
-              label: const Text('Use Front Camera'),
-            ),
-            const SizedBox(height: 10),
-            OutlinedButton.icon(
-              onPressed: _uploadImage,
-              icon: const Icon(Icons.upload_file_outlined),
-              label: const Text('Upload Image'),
-            ),
-            const SizedBox(height: 10),
-            TextButton(
-              onPressed: () => context.pop(),
-              child: const Text('Cancel'),
-            ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
 
-  Widget _buildPostCapturePreview() {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            ClipRRect(
-              borderRadius: BorderRadius.circular(14),
+  Widget _buildPostCaptureView() {
+    return Column(
+      children: [
+        Expanded(
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(24),
+            child: Container(
+              color: Colors.black,
+              width: double.infinity,
               child: Image.memory(
                 _capturedBytes!,
-                height: 300,
-                width: double.infinity,
                 fit: BoxFit.contain,
               ),
             ),
-            const SizedBox(height: 14),
-            if (_qualityFailure != null) ...[
-              Container(
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: AppTheme.warningAmber.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(
-                    color: AppTheme.warningAmber.withValues(alpha: 0.4),
+          ),
+        ),
+        if (_qualityFailure != null) ...[
+          const SizedBox(height: 12),
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: AppTheme.warningAmber.withValues(alpha: 0.18),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: AppTheme.warningAmber),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  _qualityFailure!.errorMessage ?? '',
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      _qualityFailure!.errorMessage ?? '',
-                      style: const TextStyle(fontWeight: FontWeight.w700),
-                    ),
-                    const SizedBox(height: 6),
-                    for (final issue in _qualityFailure!.quality.issues)
-                      Text('• $issue'),
-                    const SizedBox(height: 8),
-                    TextButton(
-                      onPressed: () => _analyseImage(bypassQuality: true),
-                      child: const Text('Analyse Image Anyway'),
-                    ),
-                  ],
+                const SizedBox(height: 4),
+                for (final issue in _qualityFailure!.quality.issues)
+                  Text(
+                    '• $issue',
+                    style: const TextStyle(color: Colors.white70, fontSize: 13),
+                  ),
+                const SizedBox(height: 6),
+                TextButton(
+                  onPressed: () => _analyseImage(bypassQuality: true),
+                  child: const Text(
+                    'Analyse Image Anyway',
+                    style: TextStyle(color: AppTheme.secondaryEmerald),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+        if (_analyzing) ...[
+          const SizedBox(height: 16),
+          const Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              SizedBox(
+                width: 22,
+                height: 22,
+                child: CircularProgressIndicator(
+                  color: AppTheme.secondaryEmerald,
+                  strokeWidth: 2.5,
                 ),
               ),
-              const SizedBox(height: 12),
+              SizedBox(width: 12),
+              Text(
+                'Analysing medicine label locally...',
+                style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
+              ),
             ],
-            if (_analyzing)
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 16),
-                child: Column(
-                  children: [
-                    CircularProgressIndicator(),
-                    SizedBox(height: 10),
-                    Text('Analyzing medicine label locally...'),
-                  ],
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildBottomControls() {
+    if (_capturedBytes != null) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(20, 18, 20, 24),
+        child: Row(
+          children: [
+            Expanded(
+              child: OutlinedButton.icon(
+                onPressed: _analyzing ? null : _retake,
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: Colors.white,
+                  side: const BorderSide(color: Colors.white54),
                 ),
-              )
-            else
-              Wrap(
-                spacing: 10,
-                runSpacing: 10,
-                alignment: WrapAlignment.center,
-                children: [
-                  FilledButton.icon(
-                    onPressed: () => _analyseImage(),
-                    icon: const Icon(Icons.document_scanner_rounded),
-                    label: const Text('Analyse Image'),
-                  ),
-                  OutlinedButton.icon(
-                    onPressed: _retake,
-                    icon: const Icon(Icons.refresh_rounded),
-                    label: const Text('Retake'),
-                  ),
-                  TextButton(
-                    onPressed: () {
-                      _webCam.stop();
-                      context.pop();
-                    },
-                    child: const Text('Cancel'),
-                  ),
-                ],
+                icon: const Icon(Icons.refresh_rounded),
+                label: const Text('Retake'),
               ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              flex: 2,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: AppTheme.brandGradient,
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: FilledButton.icon(
+                  onPressed: _analyzing ? null : () => _analyseImage(),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: Colors.transparent,
+                    shadowColor: Colors.transparent,
+                  ),
+                  icon: const Icon(Icons.document_scanner_rounded),
+                  label: const Text('Analyse Image'),
+                ),
+              ),
+            ),
           ],
+        ),
+      );
+    }
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(24, 20, 24, 26),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+        children: [
+          // Gallery picker
+          Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              IconButton.filledTonal(
+                onPressed: _uploadImage,
+                style: IconButton.styleFrom(
+                  backgroundColor: Colors.white12,
+                  foregroundColor: Colors.white,
+                  minimumSize: const Size(52, 52),
+                ),
+                icon: const Icon(Icons.photo_library_outlined),
+              ),
+              const SizedBox(height: 6),
+              const Text(
+                'Gallery',
+                style: TextStyle(color: Colors.white70, fontSize: 12),
+              ),
+            ],
+          ),
+          // Prominent teal capture button
+          GestureDetector(
+            onTap: kIsWeb
+                ? (_cameraReady ? _captureWeb : null)
+                : () => _pickNativeCamera(preferred: CameraDevice.rear),
+            child: Container(
+              width: 78,
+              height: 78,
+              padding: const EdgeInsets.all(5),
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                border: Border.all(color: AppTheme.secondaryEmerald, width: 3),
+              ),
+              child: Container(
+                decoration: const BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: AppTheme.brandGradient,
+                ),
+                child: const Icon(
+                  Icons.camera_alt_rounded,
+                  color: Colors.white,
+                  size: 32,
+                ),
+              ),
+            ),
+          ),
+          // Switch camera
+          Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              IconButton.filledTonal(
+                onPressed: kIsWeb
+                    ? (_webCam.devices.length > 1
+                        ? () {
+                            final nextIdx = (_webCam.currentDeviceIndex + 1) %
+                                _webCam.devices.length;
+                            _webCam.currentDeviceIndex = nextIdx;
+                            final nextId = _webCam.devices[nextIdx].deviceId;
+                            setState(() => _selectedDeviceId = nextId);
+                            _initWebCamera(deviceId: nextId);
+                          }
+                        : null)
+                    : () => _pickNativeCamera(preferred: CameraDevice.front),
+                style: IconButton.styleFrom(
+                  backgroundColor: Colors.white12,
+                  foregroundColor: Colors.white,
+                  minimumSize: const Size(52, 52),
+                ),
+                icon: const Icon(Icons.cameraswitch_outlined),
+              ),
+              const SizedBox(height: 6),
+              const Text(
+                'Flip',
+                style: TextStyle(color: Colors.white70, fontSize: 12),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _TealScannerFrame extends StatelessWidget {
+  const _TealScannerFrame();
+
+  @override
+  Widget build(BuildContext context) {
+    return IgnorePointer(
+      child: Center(
+        child: Container(
+          width: double.infinity,
+          height: 250,
+          margin: const EdgeInsets.symmetric(horizontal: 22),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(
+              color: AppTheme.secondaryEmerald.withValues(alpha: 0.9),
+              width: 3,
+            ),
+          ),
         ),
       ),
     );

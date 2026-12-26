@@ -3,22 +3,57 @@ import 'package:flutter/material.dart';
 class AppTheme {
   AppTheme._();
 
-  static const Color primaryTeal = Color(0xFF0D9488);
-  static const Color primaryTealDark = Color(0xFF14B8A6);
-  static const Color secondaryBlue = Color(0xFF0284C7);
-  static const Color softWhite = Color(0xFFF8FAFC);
-  static const Color darkBackground = Color(0xFF0F172A);
-  static const Color darkSurface = Color(0xFF1E293B);
+  // Brand design tokens
+  static const Color primaryTeal = Color(0xFF008F83); // Deep Teal
+  static const Color secondaryEmerald = Color(0xFF00BFA5); // Emerald
+  static const Color accentCyan = Color(0xFF19B5C5); // Cyan
+  static const Color secondaryBlue = accentCyan;
+  static const Color softWhite = Color(0xFFF4FAFC); // Very Light Blue
+  static const Color cardWhite = Color(0xFFFFFFFF);
+  static const Color textNavy = Color(0xFF102B3F); // Deep Navy
+  static const Color textSlate = Color(0xFF64748B); // Slate Grey
+  static const Color borderLight = Color(0xFFDCEBF0);
+
+  // Dark theme tokens
+  static const Color primaryTealDark = Color(0xFF00BFA5);
+  static const Color darkBackground = Color(0xFF0B1926);
+  static const Color darkSurface = Color(0xFF132638);
+  static const Color darkBorder = Color(0xFF233E54);
+
+  // Semantic colors
   static const Color successGreen = Color(0xFF16A34A);
   static const Color warningAmber = Color(0xFFD97706);
-  static const Color dangerRed = Color(0xFFDC2626);
+  static const Color dangerRed = Color(0xFFE5484D);
+
+  static const LinearGradient brandGradient = LinearGradient(
+    begin: Alignment.topLeft,
+    end: Alignment.bottomRight,
+    colors: [primaryTeal, secondaryEmerald, accentCyan],
+  );
+
+  static const LinearGradient headerGradient = LinearGradient(
+    begin: Alignment.topLeft,
+    end: Alignment.bottomRight,
+    colors: [primaryTeal, Color(0xFF00A896), accentCyan],
+  );
+
+  static List<BoxShadow> softShadow = [
+    BoxShadow(
+      color: textNavy.withValues(alpha: 0.06),
+      blurRadius: 18,
+      offset: const Offset(0, 6),
+    ),
+  ];
 
   static ThemeData light({bool largeText = false}) {
     final colorScheme = ColorScheme.fromSeed(
       seedColor: primaryTeal,
       primary: primaryTeal,
-      secondary: secondaryBlue,
-      surface: Colors.white,
+      secondary: secondaryEmerald,
+      tertiary: accentCyan,
+      surface: cardWhite,
+      onSurface: textNavy,
+      error: dangerRed,
       brightness: Brightness.light,
     );
 
@@ -28,37 +63,44 @@ class AppTheme {
       scaffoldBackgroundColor: softWhite,
       textTheme: _buildTextTheme(Brightness.light, largeText),
       cardTheme: CardThemeData(
-        color: Colors.white,
+        color: cardWhite,
         elevation: 0,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(18),
-          side: const BorderSide(color: Color(0xFFE2E8F0)),
+          borderRadius: BorderRadius.circular(20),
+          side: const BorderSide(color: borderLight),
         ),
         margin: EdgeInsets.zero,
       ),
       appBarTheme: const AppBarTheme(
         backgroundColor: softWhite,
-        foregroundColor: Color(0xFF0F172A),
+        foregroundColor: textNavy,
         elevation: 0,
         scrolledUnderElevation: 0,
         centerTitle: false,
+        titleTextStyle: TextStyle(
+          color: textNavy,
+          fontSize: 20,
+          fontWeight: FontWeight.w700,
+        ),
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: Colors.white,
+        fillColor: cardWhite,
         contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
         border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: const BorderSide(color: Color(0xFFCBD5E1)),
+          borderRadius: BorderRadius.circular(16),
+          borderSide: const BorderSide(color: borderLight),
         ),
         enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: const BorderSide(color: Color(0xFFCBD5E1)),
+          borderRadius: BorderRadius.circular(16),
+          borderSide: const BorderSide(color: borderLight),
         ),
         focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(16),
           borderSide: const BorderSide(color: primaryTeal, width: 2),
         ),
+        labelStyle: const TextStyle(color: textSlate),
+        hintStyle: const TextStyle(color: Color(0xFF94A3B8)),
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
@@ -66,7 +108,7 @@ class AppTheme {
           foregroundColor: Colors.white,
           minimumSize: const Size(48, 52),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: BorderRadius.circular(16),
           ),
           textStyle: const TextStyle(
             fontSize: 16,
@@ -76,10 +118,11 @@ class AppTheme {
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
+          foregroundColor: textNavy,
           minimumSize: const Size(48, 52),
-          side: const BorderSide(color: Color(0xFFCBD5E1)),
+          side: const BorderSide(color: borderLight, width: 1.5),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: BorderRadius.circular(16),
           ),
           textStyle: const TextStyle(
             fontSize: 15,
@@ -98,8 +141,9 @@ class AppTheme {
     final colorScheme = ColorScheme.fromSeed(
       seedColor: primaryTealDark,
       primary: primaryTealDark,
-      secondary: const Color(0xFF38BDF8),
+      secondary: accentCyan,
       surface: darkSurface,
+      error: dangerRed,
       brightness: Brightness.dark,
     );
 
@@ -112,8 +156,8 @@ class AppTheme {
         color: darkSurface,
         elevation: 0,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(18),
-          side: const BorderSide(color: Color(0xFF334155)),
+          borderRadius: BorderRadius.circular(20),
+          side: const BorderSide(color: darkBorder),
         ),
         margin: EdgeInsets.zero,
       ),
@@ -123,31 +167,36 @@ class AppTheme {
         elevation: 0,
         scrolledUnderElevation: 0,
         centerTitle: false,
+        titleTextStyle: TextStyle(
+          color: Colors.white,
+          fontSize: 20,
+          fontWeight: FontWeight.w700,
+        ),
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
         fillColor: darkSurface,
         contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
         border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: const BorderSide(color: Color(0xFF475569)),
+          borderRadius: BorderRadius.circular(16),
+          borderSide: const BorderSide(color: darkBorder),
         ),
         enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: const BorderSide(color: Color(0xFF475569)),
+          borderRadius: BorderRadius.circular(16),
+          borderSide: const BorderSide(color: darkBorder),
         ),
         focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(16),
           borderSide: const BorderSide(color: primaryTealDark, width: 2),
         ),
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
           backgroundColor: primaryTealDark,
-          foregroundColor: const Color(0xFF0F172A),
+          foregroundColor: darkBackground,
           minimumSize: const Size(48, 52),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: BorderRadius.circular(16),
           ),
           textStyle: const TextStyle(
             fontSize: 16,
@@ -157,10 +206,11 @@ class AppTheme {
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
+          foregroundColor: Colors.white,
           minimumSize: const Size(48, 52),
-          side: const BorderSide(color: Color(0xFF475569)),
+          side: const BorderSide(color: darkBorder),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: BorderRadius.circular(16),
           ),
           textStyle: const TextStyle(
             fontSize: 15,
@@ -170,37 +220,46 @@ class AppTheme {
       ),
       floatingActionButtonTheme: const FloatingActionButtonThemeData(
         backgroundColor: primaryTealDark,
-        foregroundColor: Color(0xFF0F172A),
+        foregroundColor: darkBackground,
       ),
     );
   }
 
   static TextTheme _buildTextTheme(Brightness brightness, bool largeText) {
-    final base = brightness == Brightness.light
-        ? Typography.material2021().black
+    final isLight = brightness == Brightness.light;
+    final base = isLight
+        ? Typography.material2021().black.apply(
+              bodyColor: textNavy,
+              displayColor: textNavy,
+            )
         : Typography.material2021().white;
     final scale = largeText ? 1.15 : 1.0;
     return base.copyWith(
       headlineMedium: base.headlineMedium?.copyWith(
-        fontSize: 26 * scale,
-        fontWeight: FontWeight.w700,
-        letterSpacing: -0.3,
+        fontSize: 25 * scale,
+        fontWeight: FontWeight.w800,
+        letterSpacing: -0.4,
       ),
       titleLarge: base.titleLarge?.copyWith(
-        fontSize: 20 * scale,
+        fontSize: 19 * scale,
         fontWeight: FontWeight.w700,
       ),
       titleMedium: base.titleMedium?.copyWith(
-        fontSize: 17 * scale,
+        fontSize: 16.5 * scale,
         fontWeight: FontWeight.w600,
       ),
       bodyLarge: base.bodyLarge?.copyWith(
-        fontSize: 16 * scale,
+        fontSize: 15.5 * scale,
         height: 1.45,
       ),
       bodyMedium: base.bodyMedium?.copyWith(
-        fontSize: 14.5 * scale,
+        fontSize: 14 * scale,
         height: 1.4,
+        color: isLight ? textSlate : const Color(0xFF94A3B8),
+      ),
+      bodySmall: base.bodySmall?.copyWith(
+        fontSize: 12.5 * scale,
+        color: isLight ? textSlate : const Color(0xFF94A3B8),
       ),
     );
   }

@@ -103,6 +103,51 @@ class AuthRepository {
     await _auth.sendPasswordResetEmail(email: email.trim());
   }
 
+  Future<void> sendEmailVerification() async {
+    final user = _auth.currentUser;
+    if (user != null && !user.emailVerified) {
+      await user.sendEmailVerification();
+    }
+  }
+
+  Future<void> reloadCurrentUser() async {
+    await _auth.currentUser?.reload();
+  }
+
+  List<String> get linkedProviderIds {
+    return _auth.currentUser?.providerData.map((p) => p.providerId).toList() ??
+        const [];
+  }
+
+  Future<void> linkWithGoogle() async {
+    final user = _auth.currentUser;
+    if (user == null) return;
+    if (kIsWeb) {
+      final provider = GoogleAuthProvider()
+        ..addScope('email')
+        ..addScope('profile');
+      await user.linkWithPopup(provider);
+    } else {
+      if (!_googleSignInInitialized) {
+        await GoogleSignIn.instance.initialize(
+          serverClientId: _androidServerClientId,
+        );
+        _googleSignInInitialized = true;
+      }
+      final googleUser = await GoogleSignIn.instance.authenticate();
+      final idToken = googleUser.authentication.idToken;
+      if (idToken == null) {
+        throw FirebaseAuthException(
+          code: 'missing-google-id-token',
+          message: 'Google Sign-In did not return an ID token.',
+        );
+      }
+      await user.linkWithCredential(
+        GoogleAuthProvider.credential(idToken: idToken),
+      );
+    }
+  }
+
   Future<void> _ensureUserDocument(User user, {String? displayName}) async {
     final path = 'users/${user.uid}';
     try {

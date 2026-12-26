@@ -650,10 +650,18 @@ class MedicineLabelParser {
         genericName: genericName,
         strength: strength,
       );
-      if (cleaned.length < 2 || cleaned.length > 48) continue;
+      if (cleaned.length < 3 || cleaned.length > 48) continue;
       if (_pureDosageFormRegex.hasMatch(cleaned)) continue;
       if (RegExp(r'^[\d\W]+$').hasMatch(cleaned)) continue;
-      if (!RegExp(r'[A-Za-z]').hasMatch(cleaned)) continue;
+      // Reject short random OCR fragments such as "Sm", "Sr", "Lm", "No", "Mg"
+      final alphaCount =
+          RegExp(r'[A-Za-z]').allMatches(cleaned).length;
+      if (alphaCount < 3) continue;
+      if (RegExp(r'^(?:sm|sr|ir|dr|mr|no|ok|na|tm|ltd|inc|pvt|ph|pp|ss)$',
+              caseSensitive: false)
+          .hasMatch(cleaned)) {
+        continue;
+      }
 
       final key = cleaned.toLowerCase();
       if (seen.contains(key)) continue;

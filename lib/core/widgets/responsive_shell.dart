@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -17,7 +16,8 @@ class ResponsiveShell extends ConsumerWidget {
   int get _selectedIndex {
     if (currentLocation.startsWith('/medicines')) return 1;
     if (currentLocation.startsWith('/history')) return 3;
-    if (currentLocation.startsWith('/settings') ||
+    if (currentLocation.startsWith('/profile') ||
+        currentLocation.startsWith('/settings') ||
         currentLocation.startsWith('/family')) {
       return 4;
     }
@@ -38,20 +38,38 @@ class ResponsiveShell extends ConsumerWidget {
 
     return Scaffold(
       body: SafeArea(child: child),
-      floatingActionButton: FloatingActionButton(
-        onPressed: () => _openScanner(context),
-        tooltip: 'Scan Medicine',
-        elevation: 4,
-        shape: const CircleBorder(),
-        backgroundColor: AppTheme.primaryTeal,
-        foregroundColor: Colors.white,
-        child: const Icon(Icons.document_scanner_rounded, size: 28),
+      floatingActionButton: GestureDetector(
+        onTap: () => _openScanner(context),
+        child: Container(
+          width: 64,
+          height: 64,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            gradient: AppTheme.brandGradient,
+            boxShadow: [
+              BoxShadow(
+                color: AppTheme.primaryTeal.withValues(alpha: 0.35),
+                blurRadius: 16,
+                offset: const Offset(0, 6),
+              ),
+            ],
+            border: Border.all(
+              color: barBg,
+              width: 3.5,
+            ),
+          ),
+          child: const Icon(
+            Icons.document_scanner_rounded,
+            color: Colors.white,
+            size: 28,
+          ),
+        ),
       ),
       floatingActionButtonLocation: FloatingActionButtonLocation.centerDocked,
       bottomNavigationBar: BottomAppBar(
         color: barBg,
         surfaceTintColor: Colors.transparent,
-        elevation: 8,
+        elevation: 10,
         notchMargin: 8,
         shape: const CircularNotchedRectangle(),
         padding: EdgeInsets.zero,
@@ -73,7 +91,7 @@ class ResponsiveShell extends ConsumerWidget {
               selected: _selectedIndex == 1,
               onTap: () => context.go('/medicines'),
             ),
-            const SizedBox(width: 56), // Space for center Scan FAB
+            const SizedBox(width: 64), // Space for center gradient Scan button
             _NavItem(
               icon: Icons.history_outlined,
               activeIcon: Icons.history_rounded,
@@ -86,7 +104,7 @@ class ResponsiveShell extends ConsumerWidget {
               activeIcon: Icons.person_rounded,
               label: 'Profile',
               selected: _selectedIndex == 4,
-              onTap: () => context.go('/settings'),
+              onTap: () => context.go('/profile'),
             ),
           ],
         ),
@@ -125,7 +143,11 @@ class _NavItem extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(selected ? activeIcon : icon, color: color, size: 24),
+              AnimatedScale(
+                scale: selected ? 1.1 : 1.0,
+                duration: const Duration(milliseconds: 160),
+                child: Icon(selected ? activeIcon : icon, color: color, size: 24),
+              ),
               const SizedBox(height: 2),
               Text(
                 label,
