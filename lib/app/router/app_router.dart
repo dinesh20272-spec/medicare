@@ -12,6 +12,7 @@ import '../../features/medicines/presentation/medicine_verification_screen.dart'
 import '../../features/medicines/presentation/scan_medicine_screen.dart';
 import '../../features/onboarding/presentation/onboarding_screen.dart';
 import '../../features/reminders/presentation/history_screen.dart';
+import '../../features/settings/presentation/account_management_screen.dart';
 import '../../features/settings/presentation/profile_screen.dart';
 import '../../features/settings/presentation/settings_screen.dart';
 import '../providers/app_providers.dart';
@@ -109,6 +110,10 @@ final routerProvider = Provider<GoRouter>((ref) {
           GoRoute(
             path: '/settings',
             builder: (context, state) => const SettingsScreen(),
+          ),
+          GoRoute(
+            path: '/account-management',
+            builder: (context, state) => const AccountManagementScreen(),
           ),
         ],
       ),
