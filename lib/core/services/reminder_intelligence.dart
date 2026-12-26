@@ -490,15 +490,32 @@ class ReminderIntelligence {
       final med = medicines.first;
       final item = payloadItems.first;
       final medSlot = item.slotLabel;
+      final medLowerSlot = medSlot.toLowerCase();
+      final medGreeting = TimeSlotHelper.greetingForSlot(medSlot);
       final prev = findPreviousOccurrence(
         medicine: med,
         scheduledTime: scheduledTime,
         logs: logs,
       );
 
+      final String headline;
+      switch (prev.state) {
+        case PreviousDoseState.taken:
+          headline =
+              '$medGreeting You took your ${prev.slotLabel.toLowerCase()} medicine, so take your $medLowerSlot medicine now.';
+        case PreviousDoseState.skipped:
+          headline =
+              "It's time for your $medLowerSlot medicine. Your ${prev.slotLabel.toLowerCase()} reminder was skipped.";
+        case PreviousDoseState.unconfirmed:
+          headline =
+              "It's time for your $medLowerSlot medicine. Your ${prev.slotLabel.toLowerCase()} reminder is still unconfirmed.";
+        case PreviousDoseState.none:
+          headline =
+              "$medGreeting It's time for your scheduled $medLowerSlot medicine.";
+      }
+
       final detailLines = <String>[
-        "It's time for your scheduled medicine!",
-        if (prev.statusSentence != null) prev.statusSentence!,
+        headline,
         'Medicine: ${med.name}',
         if (med.strength != null && med.strength!.isNotEmpty)
           'Strength: ${med.strength}',
@@ -509,6 +526,13 @@ class ReminderIntelligence {
           'Notes: ${med.prescribedInstructions}',
       ];
 
+      final compactParts = <String>[
+        med.name,
+        if (med.strength != null && med.strength!.isNotEmpty) med.strength!,
+        formattedTime,
+        if (prev.shortTag != null) prev.shortTag!,
+      ];
+
       return SlotNotificationContent(
         notificationId: TimeSlotHelper.slotNotificationId(dKey, timeStr),
         alarmNotificationId: TimeSlotHelper.alarmNotificationId(dKey, timeStr),
@@ -516,8 +540,8 @@ class ReminderIntelligence {
         dateKey: dKey,
         timeStr: timeStr,
         slotLabel: medSlot,
-        title: 'MediCare | MEDICINE REMINDER',
-        compactBody: '${med.name} • $medSlot ($formattedTime)',
+        title: 'MediCare • $medSlot Reminder',
+        compactBody: compactParts.join(' • '),
         bigTextBody: detailLines.join('\n'),
         inboxLines: inboxLines,
         summaryText: '$medSlot • $formattedTime',
@@ -531,7 +555,7 @@ class ReminderIntelligence {
 
     final namesList = medicines.map((m) => m.name).join(', ');
     final bigLines = <String>[
-      "It's time for your scheduled medicines!",
+      "It's time for your scheduled ${primarySlot.toLowerCase()} medicines!",
       'Schedule: $primarySlot • $formattedTime',
       ...inboxLines,
     ];
@@ -543,7 +567,7 @@ class ReminderIntelligence {
       dateKey: dKey,
       timeStr: timeStr,
       slotLabel: primarySlot,
-      title: 'MediCare | MEDICINE REMINDER (${medicines.length} Medicines)',
+      title: 'MediCare • $primarySlot Reminder (${medicines.length} Medicines)',
       compactBody: '$namesList • $formattedTime',
       bigTextBody: bigLines.join('\n'),
       inboxLines: inboxLines,

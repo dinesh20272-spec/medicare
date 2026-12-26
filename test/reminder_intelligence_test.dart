@@ -39,8 +39,7 @@ void main() {
         medicines: [baseMedicine],
         logs: const [],
       );
-      expect(content.title, 'MediCare | MEDICINE REMINDER');
-      expect(content.bigTextBody, contains("It's time for your scheduled medicine!"));
+      expect(content.title, 'MediCare • Morning Reminder');
       expect(content.bigTextBody, contains('Medicine: Dolo 650'));
       expect(content.bigTextBody, contains('Strength: 650 mg'));
       expect(content.bigTextBody, contains('Schedule: Morning'));
@@ -68,11 +67,12 @@ void main() {
         medicines: [baseMedicine],
         logs: [morningLog],
       );
-      expect(content.title, 'MediCare | MEDICINE REMINDER');
+      expect(content.title, 'MediCare • Night Reminder');
       expect(
         content.bigTextBody,
-        contains('You confirmed your morning medicine.'),
+        contains('You took your morning medicine, so take your night medicine now.'),
       );
+      expect(content.compactBody, contains('Morning confirmed'));
       expect(content.bigTextBody, contains('Schedule: Night'));
       expect(content.bigTextBody, contains('Time: 8:00 PM'));
     });
@@ -88,7 +88,8 @@ void main() {
         content.bigTextBody,
         contains('Your morning reminder is still unconfirmed.'),
       );
-      expect(content.bigTextBody, isNot(contains('You confirmed')));
+      expect(content.compactBody, contains('Morning unconfirmed'));
+      expect(content.bigTextBody, isNot(contains('You took')));
     });
 
     test('Night reminder reports explicitly Skipped morning dose', () {
@@ -150,7 +151,7 @@ void main() {
       final tonight = upcoming.first;
       expect(tonight.isGrouped, isTrue);
       expect(tonight.alarmEnabled, isTrue);
-      expect(tonight.title, 'MediCare | MEDICINE REMINDER (2 Medicines)');
+      expect(tonight.title, 'MediCare • Night Reminder (2 Medicines)');
       expect(tonight.inboxLines.length, 2);
       expect(tonight.inboxLines[0], contains('Dolo 650 (650 mg) — Morning confirmed'));
       expect(tonight.inboxLines[1], contains('Metformin (500 mg) — Morning unconfirmed'));

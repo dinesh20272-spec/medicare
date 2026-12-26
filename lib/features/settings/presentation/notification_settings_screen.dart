@@ -6,8 +6,11 @@ import '../../../app/theme/app_theme.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../../core/services/alarm_sound_service.dart';
 import '../../../core/services/notification_service.dart';
+import '../../../core/services/reminder_intelligence.dart';
 import '../../../core/widgets/medicare_ui.dart';
 import '../../auth/domain/user_profile.dart';
+import '../../medicines/domain/medicine.dart';
+import '../../reminders/presentation/reminder_alert_screen.dart';
 
 class NotificationSettingsScreen extends ConsumerStatefulWidget {
   const NotificationSettingsScreen({super.key});
@@ -241,6 +244,113 @@ class _NotificationSettingsScreenState
                               title: 'Snooze Duration',
                               value: '${profile.snoozeDurationMinutes} min',
                               onTap: () => _pickSnoozeDuration(profile),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 22),
+                        const MediCareSectionHeading('Test & Preview'),
+                        MediCareGroupedSection(
+                          children: [
+                            MediCareCompactRow(
+                              icon: Icons.notifications_outlined,
+                              title: 'Send Test Notification Now',
+                              value: profile.optionalAlarmEnabled
+                                  ? 'With Alarm'
+                                  : 'Notification only',
+                              onTap: () async {
+                                await NotificationService.instance
+                                    .requestPermission();
+                                final meds =
+                                    ref.read(medicinesProvider).value ??
+                                        const [];
+                                final logs =
+                                    ref.read(reminderLogsProvider).value ??
+                                        const [];
+                                final now = DateTime.now();
+                                final hhmm =
+                                    '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
+                                final sampleContent =
+                                    ReminderIntelligence.buildSlotNotification(
+                                  scheduledTime: now,
+                                  timeStr: hhmm,
+                                  medicines: meds.isNotEmpty
+                                      ? [meds.first]
+                                      : [
+                                          Medicine(
+                                            id: 'preview-med',
+                                            ownerId: profile.uid,
+                                            name: 'Your Scheduled Medicine',
+                                            startDate: now,
+                                            reminderTimes: [hhmm],
+                                            alarmEnabled:
+                                                profile.optionalAlarmEnabled,
+                                          ),
+                                        ],
+                                  logs: logs,
+                                  allowOptionalAlarms:
+                                      profile.optionalAlarmEnabled,
+                                  snoozeMinutes: profile.snoozeDurationMinutes,
+                                  alarmSoundUri: profile.alarmSoundUri,
+                                  vibrationEnabled: profile.vibrationEnabled,
+                                );
+                                await NotificationService.instance
+                                    .showInstantTestNotification(
+                                  content: sampleContent,
+                                );
+                                if (mounted) {
+                                  showMediCareSuccessSnackBar(
+                                    context,
+                                    'Test notification sent.',
+                                  );
+                                }
+                              },
+                            ),
+                            MediCareCompactRow(
+                              icon: Icons.auto_awesome_outlined,
+                              iconColor: AppTheme.secondaryEmerald,
+                              title: 'Preview Frosted-Glass Alert',
+                              onTap: () {
+                                final meds =
+                                    ref.read(medicinesProvider).value ??
+                                        const [];
+                                final logs =
+                                    ref.read(reminderLogsProvider).value ??
+                                        const [];
+                                final now = DateTime.now();
+                                final hhmm =
+                                    '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
+                                final sampleContent =
+                                    ReminderIntelligence.buildSlotNotification(
+                                  scheduledTime: now,
+                                  timeStr: hhmm,
+                                  medicines: meds.isNotEmpty
+                                      ? [meds.first]
+                                      : [
+                                          Medicine(
+                                            id: 'preview-med',
+                                            ownerId: profile.uid,
+                                            name: 'Your Scheduled Medicine',
+                                            startDate: now,
+                                            reminderTimes: [hhmm],
+                                            alarmEnabled:
+                                                profile.optionalAlarmEnabled,
+                                          ),
+                                        ],
+                                  logs: logs,
+                                  allowOptionalAlarms:
+                                      profile.optionalAlarmEnabled,
+                                  snoozeMinutes: profile.snoozeDurationMinutes,
+                                  alarmSoundUri: profile.alarmSoundUri,
+                                  vibrationEnabled: profile.vibrationEnabled,
+                                );
+                                Navigator.of(context).push(
+                                  MaterialPageRoute<void>(
+                                    builder: (_) => ReminderAlertScreen(
+                                      content: sampleContent,
+                                    ),
+                                  ),
+                                );
+                              },
                             ),
                           ],
                         ),

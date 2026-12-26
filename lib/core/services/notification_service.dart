@@ -606,6 +606,29 @@ class NotificationService {
     );
   }
 
+  Future<void> showInstantTestNotification({
+    required SlotNotificationContent content,
+  }) async {
+    if (kIsWeb) return;
+    await init();
+    await _plugin.show(
+      id: content.notificationId,
+      title: content.title,
+      body: content.compactBody,
+      payload: content.encodePayload(),
+      notificationDetails: _buildMandatoryNotificationDetails(content),
+    );
+    if (content.alarmEnabled) {
+      await _plugin.show(
+        id: content.alarmNotificationId,
+        title: 'MediCare Alarm • ${content.slotLabel}',
+        body: 'Alarm for ${content.compactBody}',
+        payload: content.encodePayload(),
+        notificationDetails: _buildOptionalAlarmDetails(content),
+      );
+    }
+  }
+
   Future<void> cancelAll() async {
     await AlarmSoundService.instance.stopAlarmPlayback();
     if (kIsWeb) return;
