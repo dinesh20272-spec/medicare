@@ -306,25 +306,14 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                           children: [
                             MediCareCompactRow(
                               icon: Icons.help_outline_rounded,
-                              title: 'Help Centre',
-                              onTap: () => _showInfo(
-                                'Help Centre',
-                                'Need help with MediCare?\n\n'
-                                    '• Reminders: Ensure notifications are enabled in Android Settings.\n'
-                                    '• Scanning: Place the medicine strip in good lighting and verify every extracted field.\n'
-                                    '• Family Care: Invite caregivers by email and revoke access anytime.',
-                              ),
+                              title: 'Help Centre & FAQ',
+                              onTap: () => context.push('/support'),
                             ),
                             MediCareCompactRow(
                               icon: Icons.support_agent_outlined,
-                              title: 'Contact Support',
-                              onTap: () => _showInfo(
-                                'Contact Support',
-                                'Support & Feedback:\n\n'
-                                    '• Website: https://medicare-app.cloud.run/contact.html\n'
-                                    '• Email: dinesh20272@gmail.com\n'
-                                    '• GitHub: https://github.com/dinesh20272-spec/medicare/issues',
-                              ),
+                              title: 'Contact Customer Support',
+                              value: AppConstants.supportEmail,
+                              onTap: () => context.push('/support'),
                             ),
                             MediCareCompactRow(
                               icon: Icons.privacy_tip_outlined,

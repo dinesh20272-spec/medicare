@@ -13,6 +13,8 @@ import '../../features/medicines/domain/medicine.dart';
 import '../../features/reminders/domain/reminder_log.dart';
 import '../../features/family_care/data/family_care_repository.dart';
 import '../../features/family_care/domain/care_link.dart';
+import '../../features/support/data/support_repository.dart';
+import '../../features/support/domain/support_ticket.dart';
 
 final firebaseAuthProvider = Provider<FirebaseAuth>((ref) {
   return FirebaseAuth.instance;
@@ -158,4 +160,33 @@ final themeModeProvider = Provider<ThemeMode>((ref) {
 
 final largeTextProvider = Provider<bool>((ref) {
   return ref.watch(userProfileProvider).value?.largeTextMode ?? false;
+});
+
+final supportRepositoryProvider = Provider<SupportRepository>((ref) {
+  return SupportRepository(
+    ref.watch(firestoreProvider),
+    ref.watch(firebaseAuthProvider),
+  );
+});
+
+final isSupportAdminProvider = FutureProvider<bool>((ref) async {
+  final user = ref.watch(authStateProvider).value;
+  return ref.watch(supportRepositoryProvider).isCurrentUserAdmin(user);
+});
+
+final mySupportTicketsProvider = StreamProvider<List<SupportTicket>>((ref) {
+  final user = ref.watch(authStateProvider).value;
+  if (user == null) return Stream.value(const []);
+  return ref.watch(supportRepositoryProvider).watchMyTickets(user.uid);
+});
+
+final allSupportTicketsProvider = StreamProvider<List<SupportTicket>>((ref) {
+  final isAdmin = ref.watch(isSupportAdminProvider).value ?? false;
+  if (!isAdmin) return Stream.value(const []);
+  return ref.watch(supportRepositoryProvider).watchAllTickets();
+});
+
+final supportMessagesProvider =
+    StreamProvider.family<List<SupportMessage>, String>((ref, ticketId) {
+  return ref.watch(supportRepositoryProvider).watchMessages(ticketId);
 });

@@ -18,6 +18,11 @@ import '../../features/settings/presentation/account_management_screen.dart';
 import '../../features/settings/presentation/notification_settings_screen.dart';
 import '../../features/settings/presentation/profile_screen.dart';
 import '../../features/settings/presentation/settings_screen.dart';
+import '../../features/support/domain/support_ticket.dart';
+import '../../features/support/presentation/support_admin_dashboard_screen.dart';
+import '../../features/support/presentation/support_form_screen.dart';
+import '../../features/support/presentation/support_hub_screen.dart';
+import '../../features/support/presentation/support_ticket_detail_screen.dart';
 import '../providers/app_providers.dart';
 
 final routerProvider = Provider<GoRouter>((ref) {
@@ -128,6 +133,28 @@ final routerProvider = Provider<GoRouter>((ref) {
           GoRoute(
             path: '/notification-settings',
             builder: (context, state) => const NotificationSettingsScreen(),
+          ),
+          GoRoute(
+            path: '/support',
+            builder: (context, state) => const SupportHubScreen(),
+          ),
+          GoRoute(
+            path: '/support/new',
+            builder: (context, state) {
+              final cat = state.extra as String?;
+              return SupportFormScreen(initialCategory: cat);
+            },
+          ),
+          GoRoute(
+            path: '/support/ticket',
+            builder: (context, state) {
+              final ticket = state.extra as SupportTicket;
+              return SupportTicketDetailScreen(ticket: ticket);
+            },
+          ),
+          GoRoute(
+            path: '/support/admin',
+            builder: (context, state) => const SupportAdminDashboardScreen(),
           ),
         ],
       ),

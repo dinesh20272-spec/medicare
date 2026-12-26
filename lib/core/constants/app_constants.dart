@@ -3,6 +3,8 @@ class AppConstants {
 
   static const String appName = 'MediCare';
   static const String tagline = 'Never forget your medicines.';
+  static const String supportEmail = 'medicare.customercaree@gmail.com';
+  static const String supportApiBaseUrl = 'https://medicare-app.cloud.run';
 
   static const String medicalDisclaimer =
       'MediCare is a personal medicine reminder and tracking tool only. '

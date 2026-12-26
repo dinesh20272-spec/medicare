@@ -223,5 +223,93 @@ service cloud.firestore {
 
       allow delete: if isAuthenticated() && resource.data.patientUid == request.auth.uid;
     }
+
+    function isSupportAdmin() {
+      return isAuthenticated()
+        && request.auth.token.email_verified == true
+        && (request.auth.token.email.lower() in ['dinesh20272@gmail.com', 'medicare.customercaree@gmail.com']
+            || exists(/databases/$(database)/documents/support_admins/$(request.auth.uid)));
+    }
+
+    function isValidSupportTicket(data) {
+      return hasRequiredFields(['ticketId', 'customerName', 'customerEmail', 'category', 'subject', 'description', 'status', 'source'])
+        && hasOnlyAllowedFields([
+          'ticketId', 'ownerUid', 'customerName', 'customerEmail', 'category',
+          'subject', 'description', 'screenshotBase64', 'status', 'source',
+          'internalNotes', 'emailDelivered', 'ackEmailDelivered', 'emailError',
+          'createdAt', 'updatedAt'
+        ])
+        && data.ticketId is string && data.ticketId.size() >= 6 && data.ticketId.size() <= 40
+        && (data.get('ownerUid', null) == null || (data.ownerUid is string && data.ownerUid.size() <= 128))
+        && data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 120
+        && isValidEmail(data.customerEmail)
+        && data.category in [
+          'Account/Login Issues',
+          'Medicine Reminder Issues',
+          'Notification and Alarm Issues',
+          'Medicine Scanner Issues',
+          'Report a Problem',
+          'Report a Bug',
+          'Send Feedback',
+          'Other Issues'
+        ]
+        && data.subject is string && data.subject.size() >= 2 && data.subject.size() <= 200
+        && data.description is string && data.description.size() >= 5 && data.description.size() <= 4000
+        && (data.get('screenshotBase64', null) == null || (data.screenshotBase64 is string && data.screenshotBase64.size() <= 450000))
+        && data.status in ['new', 'open', 'in_progress', 'resolved']
+        && data.source in ['android_app', 'website']
+        && (data.get('internalNotes', null) == null || (data.internalNotes is string && data.internalNotes.size() <= 4000))
+        && data.get('emailDelivered', false) is bool
+        && data.get('ackEmailDelivered', false) is bool
+        && (data.get('emailError', null) == null || (data.emailError is string && data.emailError.size() <= 500))
+        && isOptionalTimestamp(data, 'createdAt')
+        && isOptionalTimestamp(data, 'updatedAt');
+    }
+
+    function isValidSupportMessage(data) {
+      return hasRequiredFields(['id', 'senderRole', 'senderName', 'senderEmail', 'body'])
+        && hasOnlyAllowedFields(['id', 'senderRole', 'senderName', 'senderEmail', 'body', 'emailDelivered', 'createdAt'])
+        && data.id is string && data.id.size() <= 128
+        && data.senderRole in ['customer', 'admin']
+        && data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 120
+        && isValidEmail(data.senderEmail)
+        && data.body is string && data.body.size() >= 1 && data.body.size() <= 4000
+        && data.get('emailDelivered', false) is bool
+        && isOptionalTimestamp(data, 'createdAt');
+    }
+
+    match /support_admins/{adminUid} {
+      allow get: if isAuthenticated() && request.auth.uid == adminUid;
+      allow list, create, update, delete: if false;
+    }
+
+    match /support_tickets/{ticketId} {
+      allow get, list: if isSupportAdmin() || (isAuthenticated() && resource.data.ownerUid == request.auth.uid);
+      allow create: if isAuthenticated()
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.status == 'new'
+        && isValidSupportTicket(request.resource.data);
+      allow update: if isValidSupportTicket(request.resource.data)
+        && (
+          (isSupportAdmin() && areImmutableFieldsUnchanged(['ticketId', 'ownerUid', 'customerEmail', 'createdAt']))
+          || (isAuthenticated()
+              && resource.data.ownerUid == request.auth.uid
+              && areImmutableFieldsUnchanged(['ticketId', 'ownerUid', 'customerName', 'customerEmail', 'category', 'subject', 'description', 'screenshotBase64', 'status', 'source', 'internalNotes', 'createdAt']))
+        );
+      allow delete: if isSupportAdmin();
+
+      match /messages/{messageId} {
+        allow get, list: if isSupportAdmin()
+          || (isAuthenticated() && get(/databases/$(database)/documents/support_tickets/$(ticketId)).data.ownerUid == request.auth.uid);
+        allow create: if isValidSupportMessage(request.resource.data)
+          && (
+            (isSupportAdmin() && request.resource.data.senderRole == 'admin')
+            || (isAuthenticated()
+                && get(/databases/$(database)/documents/support_tickets/$(ticketId)).data.ownerUid == request.auth.uid
+                && request.resource.data.senderRole == 'customer')
+          );
+        allow update, delete: if false;
+      }
+    }
   }
 }

@@ -155,10 +155,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                           leading: const Icon(Icons.info_outline_rounded,
                               color: AppTheme.primaryTeal),
                           title: const Text('About MediCare'),
-                          trailing: const Text('v1.0.13'),
+                          trailing: const Text('v1.0.14'),
                           onTap: () => _showInfo(
                             'About MediCare',
-                            'MediCare – Smart Medicine Reminder (v1.0.13)\n\n'
+                            'MediCare – Smart Medicine Reminder (v1.0.14)\n\n'
                                 'Manage your daily medicine schedules, scan labels locally with OCR, and share care schedules securely with family members.\n\n'
                                 '${AppConstants.medicalDisclaimer}',
                           ),
@@ -179,13 +179,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                               color: AppTheme.accentCyan),
                           title: const Text('Help & Support'),
                           trailing: const Icon(Icons.chevron_right_rounded),
-                          onTap: () => _showInfo(
-                            'Help & Support',
-                            'Need help with MediCare?\n\n'
-                                '• Reminders: Ensure notifications are enabled in Android Settings.\n'
-                                '• Scanning: Place the medicine strip in good lighting and verify every extracted field.\n'
-                                '• Visit: https://medicare-app.cloud.run/contact.html',
-                          ),
+                          onTap: () => context.push('/support'),
                         ),
                         Divider(height: 1, indent: 56, color: dividerColor),
                         ListTile(
