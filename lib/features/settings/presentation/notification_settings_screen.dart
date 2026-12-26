@@ -23,6 +23,7 @@ class NotificationSettingsScreen extends ConsumerStatefulWidget {
 class _NotificationSettingsScreenState
     extends ConsumerState<NotificationSettingsScreen> {
   NotificationPermissionStatus? _permStatus;
+  int? _pendingCount;
 
   @override
   void initState() {
@@ -32,8 +33,12 @@ class _NotificationSettingsScreenState
 
   Future<void> _loadPermissions() async {
     final status = await NotificationService.instance.checkPermissionStatus();
+    final pending = await NotificationService.instance.pendingNotificationCount();
     if (mounted) {
-      setState(() => _permStatus = status);
+      setState(() {
+        _permStatus = status;
+        _pendingCount = pending;
+      });
     }
   }
 
@@ -210,6 +215,17 @@ class _NotificationSettingsScreenState
                                 showChevron: !_permStatus!.exactAlarmsGranted,
                                 onTap: _requestPermissions,
                               ),
+                              if (_pendingCount != null)
+                                MediCareCompactRow(
+                                  icon: Icons.event_available_outlined,
+                                  iconColor: _pendingCount! > 0
+                                      ? AppTheme.successGreen
+                                      : AppTheme.warningAmber,
+                                  title: 'Pending Scheduled Alerts',
+                                  value: '$_pendingCount queued',
+                                  showChevron: false,
+                                  onTap: _loadPermissions,
+                                ),
                             ],
                           ],
                         ),
@@ -305,6 +321,67 @@ class _NotificationSettingsScreenState
                                 }
                               },
                             ),
+                            if (!kIsWeb)
+                              MediCareCompactRow(
+                                icon: Icons.timer_outlined,
+                                iconColor: AppTheme.primaryTeal,
+                                title: 'Schedule 10s Background Test',
+                                value: profile.optionalAlarmEnabled
+                                    ? 'Alarm + Alert'
+                                    : 'Alert only',
+                                onTap: () async {
+                                  await NotificationService.instance
+                                      .requestPermission();
+                                  final meds =
+                                      ref.read(medicinesProvider).value ??
+                                          const [];
+                                  final logs =
+                                      ref.read(reminderLogsProvider).value ??
+                                          const [];
+                                  final target = DateTime.now()
+                                      .add(const Duration(seconds: 10));
+                                  final hhmm =
+                                      '${target.hour.toString().padLeft(2, '0')}:${target.minute.toString().padLeft(2, '0')}';
+                                  final sampleContent = ReminderIntelligence
+                                      .buildSlotNotification(
+                                    scheduledTime: target,
+                                    timeStr: hhmm,
+                                    medicines: meds.isNotEmpty
+                                        ? [meds.first]
+                                        : [
+                                            Medicine(
+                                              id: 'preview-med',
+                                              ownerId: profile.uid,
+                                              name: 'Your Scheduled Medicine',
+                                              startDate: target,
+                                              reminderTimes: [hhmm],
+                                              alarmEnabled:
+                                                  profile.optionalAlarmEnabled,
+                                            ),
+                                          ],
+                                    logs: logs,
+                                    allowOptionalAlarms:
+                                        profile.optionalAlarmEnabled,
+                                    snoozeMinutes:
+                                        profile.snoozeDurationMinutes,
+                                    alarmSoundUri: profile.alarmSoundUri,
+                                    vibrationEnabled: profile.vibrationEnabled,
+                                  );
+                                  final count = await NotificationService
+                                      .instance
+                                      .scheduleQuickTestInSeconds(
+                                    seconds: 10,
+                                    content: sampleContent,
+                                  );
+                                  await _loadPermissions();
+                                  if (mounted) {
+                                    showMediCareSuccessSnackBar(
+                                      context,
+                                      '10s test scheduled ($count queued). Lock or close the app to verify.',
+                                    );
+                                  }
+                                },
+                              ),
                             MediCareCompactRow(
                               icon: Icons.auto_awesome_outlined,
                               iconColor: AppTheme.secondaryEmerald,

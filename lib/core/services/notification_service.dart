@@ -47,6 +47,7 @@ class NotificationService {
       FlutterLocalNotificationsPlugin();
   bool _initialized = false;
   String? _defaultAlarmUri;
+  Future<int> _rescheduleQueue = Future<int>.value(0);
 
   final StreamController<SlotNotificationContent> _openAlertController =
       StreamController<SlotNotificationContent>.broadcast();
@@ -360,12 +361,12 @@ class NotificationService {
     );
   }
 
-  Future<void> syncForProfile({
+  Future<int> syncForProfile({
     required List<Medicine> medicines,
     required List<ReminderLog> logs,
     UserProfile? profile,
   }) async {
-    await rescheduleAll(
+    return rescheduleAll(
       medicines,
       logs: logs,
       allowOptionalAlarms: true, // Per-medicine Enable Alarm controls alarms
@@ -376,7 +377,31 @@ class NotificationService {
     );
   }
 
-  Future<void> rescheduleAll(
+  Future<int> rescheduleAll(
+    List<Medicine> medicines, {
+    List<ReminderLog>? logs,
+    bool allowOptionalAlarms = true,
+    int snoozeMinutes = 10,
+    String? alarmSoundUri,
+    bool vibrationEnabled = true,
+    String? preferredTimezone,
+  }) {
+    final next = _rescheduleQueue.then<int>(
+      (_) => _rescheduleAllInternal(
+        medicines,
+        logs: logs,
+        allowOptionalAlarms: allowOptionalAlarms,
+        snoozeMinutes: snoozeMinutes,
+        alarmSoundUri: alarmSoundUri,
+        vibrationEnabled: vibrationEnabled,
+        preferredTimezone: preferredTimezone,
+      ),
+    );
+    _rescheduleQueue = next.catchError((_) => 0);
+    return next;
+  }
+
+  Future<int> _rescheduleAllInternal(
     List<Medicine> medicines, {
     List<ReminderLog>? logs,
     bool allowOptionalAlarms = true,
@@ -392,7 +417,7 @@ class NotificationService {
     _cachedAlarmSoundUri = alarmSoundUri;
     _cachedVibration = vibrationEnabled;
 
-    if (kIsWeb) return;
+    if (kIsWeb) return 0;
     await init(preferredTimezone: preferredTimezone);
 
     _defaultAlarmUri ??= await AlarmSoundService.instance.getDefaultAlarmUri();
@@ -423,11 +448,17 @@ class NotificationService {
       vibrationEnabled: vibrationEnabled,
     );
 
+    var scheduledCount = 0;
+    var alarmChannelPrepared = false;
+
     for (final slotContent in upcoming) {
       final tzDate = tz.TZDateTime.from(slotContent.scheduledTime, tz.local);
+      if (!tzDate.isAfter(tz.TZDateTime.now(tz.local))) {
+        continue;
+      }
 
       // 1. MANDATORY MEDICINE NOTIFICATION
-      await _scheduleWithFallback(
+      final notifOk = await _scheduleWithFallback(
         id: slotContent.notificationId,
         title: slotContent.title,
         body: slotContent.compactBody,
@@ -435,11 +466,17 @@ class NotificationService {
         payload: slotContent.encodePayload(),
         details: _buildMandatoryNotificationDetails(slotContent),
         preferExact: canExact,
+        isAlarm: false,
       );
+      if (notifOk) scheduledCount++;
 
       // 2. OPTIONAL ALARM (Only when enabled on a medicine in this slot)
       if (slotContent.alarmEnabled) {
-        await _scheduleWithFallback(
+        if (!alarmChannelPrepared) {
+          await _ensureOptionalAlarmChannel(slotContent);
+          alarmChannelPrepared = true;
+        }
+        final alarmOk = await _scheduleWithFallback(
           id: slotContent.alarmNotificationId,
           title: 'MediCare Alarm • ${slotContent.slotLabel}',
           body: 'Alarm for ${slotContent.compactBody}',
@@ -447,12 +484,15 @@ class NotificationService {
           payload: slotContent.encodePayload(),
           details: _buildOptionalAlarmDetails(slotContent),
           preferExact: canExact,
+          isAlarm: true,
         );
+        if (alarmOk) scheduledCount++;
       }
     }
+    return scheduledCount;
   }
 
-  Future<void> _scheduleWithFallback({
+  Future<bool> _scheduleWithFallback({
     required int id,
     required String title,
     required String body,
@@ -460,21 +500,15 @@ class NotificationService {
     required String payload,
     required NotificationDetails details,
     required bool preferExact,
+    bool isAlarm = false,
   }) async {
-    try {
-      await _plugin.zonedSchedule(
-        id: id,
-        title: title,
-        body: body,
-        scheduledDate: tzDate,
-        payload: payload,
-        notificationDetails: details,
-        androidScheduleMode: preferExact
-            ? AndroidScheduleMode.exactAllowWhileIdle
-            : AndroidScheduleMode.inexactAllowWhileIdle,
-      );
-    } catch (e) {
-      debugPrint('Exact schedule fallback for id=$id: $e');
+    final modes = <AndroidScheduleMode>[
+      if (isAlarm && preferExact) AndroidScheduleMode.alarmClock,
+      if (preferExact) AndroidScheduleMode.exactAllowWhileIdle,
+      AndroidScheduleMode.inexactAllowWhileIdle,
+    ];
+
+    for (final mode in modes) {
       try {
         await _plugin.zonedSchedule(
           id: id,
@@ -483,12 +517,14 @@ class NotificationService {
           scheduledDate: tzDate,
           payload: payload,
           notificationDetails: details,
-          androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+          androidScheduleMode: mode,
         );
-      } catch (e2) {
-        debugPrint('Failed to schedule notification id=$id: $e2');
+        return true;
+      } catch (e) {
+        debugPrint('Schedule mode $mode failed for id=$id: $e');
       }
     }
+    return false;
   }
 
   NotificationDetails _buildMandatoryNotificationDetails(
@@ -548,10 +584,38 @@ class NotificationService {
     );
   }
 
-  NotificationDetails _buildOptionalAlarmDetails(SlotNotificationContent c) {
+  String _optionalAlarmChannelId(SlotNotificationContent c) {
     final soundHash = (c.alarmSoundUri ?? 'default').hashCode & 0xFFFF;
     final vibTag = c.vibrationEnabled ? 'v1' : 'v0';
-    final channelId = 'medicare_alarm_${vibTag}_$soundHash';
+    return 'medicare_alarm_${vibTag}_$soundHash';
+  }
+
+  Future<void> _ensureOptionalAlarmChannel(SlotNotificationContent c) async {
+    final androidImpl = _plugin.resolvePlatformSpecificImplementation<
+        AndroidFlutterLocalNotificationsPlugin>();
+    if (androidImpl == null) return;
+    await androidImpl.createNotificationChannel(
+      AndroidNotificationChannel(
+        _optionalAlarmChannelId(c),
+        'Optional Medicine Alarms',
+        description: 'Optional high-priority alarm alerts for medicine doses',
+        importance: Importance.max,
+        bypassDnd: true,
+        playSound: true,
+        sound: (c.alarmSoundUri != null && c.alarmSoundUri!.isNotEmpty)
+            ? UriAndroidNotificationSound(c.alarmSoundUri!)
+            : null,
+        enableVibration: c.vibrationEnabled,
+        vibrationPattern: c.vibrationEnabled
+            ? Int64List.fromList([0, 500, 350, 500])
+            : null,
+        audioAttributesUsage: AudioAttributesUsage.alarm,
+      ),
+    );
+  }
+
+  NotificationDetails _buildOptionalAlarmDetails(SlotNotificationContent c) {
+    final channelId = _optionalAlarmChannelId(c);
 
     final actions = <AndroidNotificationAction>[
       const AndroidNotificationAction(
@@ -619,6 +683,7 @@ class NotificationService {
       notificationDetails: _buildMandatoryNotificationDetails(content),
     );
     if (content.alarmEnabled) {
+      await _ensureOptionalAlarmChannel(content);
       await _plugin.show(
         id: content.alarmNotificationId,
         title: 'MediCare Alarm • ${content.slotLabel}',
@@ -627,6 +692,44 @@ class NotificationService {
         notificationDetails: _buildOptionalAlarmDetails(content),
       );
     }
+  }
+
+  Future<int> scheduleQuickTestInSeconds({
+    required int seconds,
+    required SlotNotificationContent content,
+  }) async {
+    if (kIsWeb) return 0;
+    await init();
+    final androidImpl = _plugin.resolvePlatformSpecificImplementation<
+        AndroidFlutterLocalNotificationsPlugin>();
+    final canExact =
+        await androidImpl?.canScheduleExactNotifications() ?? false;
+    final fireAt = tz.TZDateTime.now(tz.local).add(Duration(seconds: seconds));
+
+    await _scheduleWithFallback(
+      id: 9900001,
+      title: content.title,
+      body: content.compactBody,
+      tzDate: fireAt,
+      payload: content.encodePayload(),
+      details: _buildMandatoryNotificationDetails(content),
+      preferExact: canExact,
+      isAlarm: false,
+    );
+    if (content.alarmEnabled) {
+      await _ensureOptionalAlarmChannel(content);
+      await _scheduleWithFallback(
+        id: 9900002,
+        title: 'MediCare Alarm • ${content.slotLabel}',
+        body: 'Alarm for ${content.compactBody}',
+        tzDate: fireAt,
+        payload: content.encodePayload(),
+        details: _buildOptionalAlarmDetails(content),
+        preferExact: canExact,
+        isAlarm: true,
+      );
+    }
+    return pendingNotificationCount();
   }
 
   Future<void> cancelAll() async {

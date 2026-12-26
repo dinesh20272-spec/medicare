@@ -371,6 +371,8 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
 
       // Directly request permission (on Android) and reschedule notifications/alarms
       // immediately so scheduling never depends on DashboardScreen being mounted.
+      var scheduledCount = 0;
+      NotificationPermissionStatus? permStatus;
       if (!kIsWeb) {
         await NotificationService.instance.requestPermission();
         final currentMeds = List<Medicine>.from(
@@ -379,20 +381,31 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
         currentMeds.removeWhere((m) => m.id == med.id);
         currentMeds.add(med);
         final logs = ref.read(reminderLogsProvider).value ?? const [];
-        await NotificationService.instance.syncForProfile(
+        scheduledCount = await NotificationService.instance.syncForProfile(
           medicines: currentMeds,
           logs: logs,
           profile: profile,
         );
+        permStatus = await NotificationService.instance.checkPermissionStatus();
       }
 
       if (mounted) {
+        final String msg;
+        if (!kIsWeb && permStatus != null && !permStatus.notificationsGranted) {
+          msg =
+              'Medicine saved, but Android Notification permission is off. Enable it in Settings.';
+        } else if (!kIsWeb &&
+            permStatus != null &&
+            !permStatus.exactAlarmsGranted) {
+          msg =
+              'Saved ($scheduledCount alerts queued). Allow "Alarms & reminders" for exact timing.';
+        } else {
+          msg = existing == null
+              ? 'Medicine saved ($scheduledCount reminder alerts scheduled).'
+              : 'Medicine schedule updated ($scheduledCount reminder alerts scheduled).';
+        }
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(existing == null
-                ? 'Medicine saved and reminders scheduled.'
-                : 'Medicine schedule updated.'),
-          ),
+          SnackBar(content: Text(msg)),
         );
         context.pop();
       }
