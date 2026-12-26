@@ -1,6 +1,8 @@
 package com.medicare.app.medicare
 
+import android.app.AlarmManager
 import android.content.Context
+import android.content.Intent
 import android.media.AudioAttributes
 import android.media.MediaPlayer
 import android.media.RingtoneManager
@@ -34,6 +36,46 @@ class MainActivity : FlutterActivity() {
                             ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
                         result.success(uri?.toString() ?: "")
                     }
+                    "hasExactAlarmPermission" -> {
+                        val am = getSystemService(Context.ALARM_SERVICE) as AlarmManager
+                        val canExact = Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+                            am.canScheduleExactAlarms()
+                        result.success(canExact)
+                    }
+                    "scheduleNativeAlarm" -> {
+                        val alarmId = call.argument<Int>("alarmId") ?: 9800002
+                        val triggerAtMillis = call.argument<Number>("triggerAtMillis")?.toLong()
+                            ?: (System.currentTimeMillis() + 10_000L)
+                        val title = call.argument<String>("title") ?: "MediCare Alarm"
+                        val body = call.argument<String>("body") ?: "Time for your medicine"
+                        val soundUri = call.argument<String>("soundUri")
+                        val vibrate = call.argument<Boolean>("vibrate") ?: true
+                        val snoozeMinutes = call.argument<Int>("snoozeMinutes") ?: 10
+                        val mode = MedicineAlarmScheduler.schedule(
+                            context = this,
+                            alarmId = alarmId,
+                            triggerAtMillis = triggerAtMillis,
+                            title = title,
+                            body = body,
+                            soundUri = soundUri,
+                            vibrate = vibrate,
+                            snoozeMinutes = snoozeMinutes,
+                        )
+                        result.success(mode)
+                    }
+                    "cancelNativeAlarm" -> {
+                        val alarmId = call.argument<Int>("alarmId") ?: 0
+                        if (alarmId != 0) {
+                            MedicineAlarmScheduler.cancel(this, alarmId)
+                        }
+                        result.success(true)
+                    }
+                    "cancelAllNativeAlarms" -> {
+                        MedicineAlarmScheduler.cancelAll(this)
+                        stopAlarmAudio()
+                        stopService(Intent(this, MedicineAlarmService::class.java))
+                        result.success(true)
+                    }
                     "previewAlarmSound" -> {
                         val uriStr = call.argument<String>("uri")
                         playAlarmAudio(uriStr, looping = false, vibrate = false)
@@ -51,6 +93,7 @@ class MainActivity : FlutterActivity() {
                     }
                     "stopAlarmPlayback" -> {
                         stopAlarmAudio()
+                        stopService(Intent(this, MedicineAlarmService::class.java))
                         result.success(true)
                     }
                     else -> result.notImplemented()

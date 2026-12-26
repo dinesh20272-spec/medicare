@@ -93,4 +93,56 @@ class AlarmSoundService {
       await _channel.invokeMethod<void>('stopAlarmPlayback');
     } catch (_) {}
   }
+
+  Future<bool> hasExactAlarmPermission() async {
+    if (kIsWeb) return false;
+    try {
+      final res = await _channel.invokeMethod<bool>('hasExactAlarmPermission');
+      return res ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<String?> scheduleNativeAlarm({
+    required int alarmId,
+    required DateTime scheduledTime,
+    required String title,
+    required String body,
+    String? soundUri,
+    bool vibrate = true,
+    int snoozeMinutes = 10,
+  }) async {
+    if (kIsWeb) return null;
+    try {
+      return await _channel.invokeMethod<String>('scheduleNativeAlarm', {
+        'alarmId': alarmId,
+        'triggerAtMillis': scheduledTime.millisecondsSinceEpoch,
+        'title': title,
+        'body': body,
+        'soundUri': soundUri ?? '',
+        'vibrate': vibrate,
+        'snoozeMinutes': snoozeMinutes,
+      });
+    } catch (e) {
+      debugPrint('scheduleNativeAlarm error: $e');
+      return null;
+    }
+  }
+
+  Future<void> cancelNativeAlarm(int alarmId) async {
+    if (kIsWeb) return;
+    try {
+      await _channel.invokeMethod<void>('cancelNativeAlarm', {
+        'alarmId': alarmId,
+      });
+    } catch (_) {}
+  }
+
+  Future<void> cancelAllNativeAlarms() async {
+    if (kIsWeb) return;
+    try {
+      await _channel.invokeMethod<void>('cancelAllNativeAlarms');
+    } catch (_) {}
+  }
 }

@@ -269,13 +269,16 @@ class _NotificationSettingsScreenState
                           children: [
                             MediCareCompactRow(
                               icon: Icons.notifications_outlined,
-                              title: 'Send Test Notification Now',
+                              title: 'Test Reminder',
                               value: profile.optionalAlarmEnabled
-                                  ? 'With Alarm'
+                                  ? 'Notification + Alarm'
                                   : 'Notification only',
                               onTap: () async {
                                 await NotificationService.instance
                                     .requestPermission();
+                                final status = await NotificationService
+                                    .instance
+                                    .checkPermissionStatus();
                                 final meds =
                                     ref.read(medicinesProvider).value ??
                                         const [];
@@ -313,15 +316,81 @@ class _NotificationSettingsScreenState
                                     .showInstantTestNotification(
                                   content: sampleContent,
                                 );
-                                if (mounted) {
-                                  showMediCareSuccessSnackBar(
-                                    context,
-                                    'Test notification sent.',
-                                  );
-                                }
+                                final err = NotificationService
+                                    .instance.lastScheduleError;
+                                final info = NotificationService
+                                    .instance.lastScheduleInfo;
+                                debugPrint(
+                                  'Test Reminder Diagnostic -> notif=${status.notificationsGranted}, '
+                                  'exact=${status.exactAlarmsGranted}, alarm=${profile.optionalAlarmEnabled}, '
+                                  'info=$info, err=$err',
+                                );
+                                await _loadPermissions();
+                                if (!mounted) return;
+                                await showDialog<void>(
+                                  context: context,
+                                  builder: (ctx) => AlertDialog(
+                                    title: const Text('Test Reminder Status'),
+                                    content: Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          'Notification Permission: ${status.notificationsGranted ? "Granted" : "Denied"}',
+                                        ),
+                                        const SizedBox(height: 6),
+                                        Text(
+                                          'Exact Alarm Permission: ${status.exactAlarmsGranted ? "Granted" : "Denied"}',
+                                        ),
+                                        const SizedBox(height: 6),
+                                        Text(
+                                          'Optional Alarm: ${profile.optionalAlarmEnabled ? "ON (Ringing)" : "OFF"}',
+                                        ),
+                                        if (info.isNotEmpty) ...[
+                                          const SizedBox(height: 8),
+                                          Text(
+                                            'Schedule Info: $info',
+                                            style: Theme.of(ctx)
+                                                .textTheme
+                                                .bodySmall,
+                                          ),
+                                        ],
+                                        if (err != null) ...[
+                                          const SizedBox(height: 8),
+                                          Text(
+                                            'Scheduling Error: $err',
+                                            style: TextStyle(
+                                              color: Theme.of(ctx)
+                                                  .colorScheme
+                                                  .error,
+                                            ),
+                                          ),
+                                        ],
+                                      ],
+                                    ),
+                                    actions: [
+                                      if (profile.optionalAlarmEnabled)
+                                        TextButton(
+                                          onPressed: () async {
+                                            await AlarmSoundService.instance
+                                                .stopAlarmPlayback();
+                                            if (ctx.mounted) {
+                                              Navigator.pop(ctx);
+                                            }
+                                          },
+                                          child: const Text('Stop Test Alarm'),
+                                        ),
+                                      FilledButton(
+                                        onPressed: () => Navigator.pop(ctx),
+                                        child: const Text('OK'),
+                                      ),
+                                    ],
+                                  ),
+                                );
                               },
                             ),
-                            if (!kIsWeb)
+                            if (!kIsWeb) ...[
                               MediCareCompactRow(
                                 icon: Icons.timer_outlined,
                                 iconColor: AppTheme.primaryTeal,
@@ -382,6 +451,67 @@ class _NotificationSettingsScreenState
                                   }
                                 },
                               ),
+                              MediCareCompactRow(
+                                icon: Icons.schedule_send_outlined,
+                                iconColor: AppTheme.primaryTeal,
+                                title: 'Schedule 2-Minute Test Reminder',
+                                value: profile.optionalAlarmEnabled
+                                    ? 'Alarm + Alert'
+                                    : 'Alert only',
+                                onTap: () async {
+                                  await NotificationService.instance
+                                      .requestPermission();
+                                  final meds =
+                                      ref.read(medicinesProvider).value ??
+                                          const [];
+                                  final logs =
+                                      ref.read(reminderLogsProvider).value ??
+                                          const [];
+                                  final target = DateTime.now()
+                                      .add(const Duration(minutes: 2));
+                                  final hhmm =
+                                      '${target.hour.toString().padLeft(2, '0')}:${target.minute.toString().padLeft(2, '0')}';
+                                  final sampleContent = ReminderIntelligence
+                                      .buildSlotNotification(
+                                    scheduledTime: target,
+                                    timeStr: hhmm,
+                                    medicines: meds.isNotEmpty
+                                        ? [meds.first]
+                                        : [
+                                            Medicine(
+                                              id: 'preview-med',
+                                              ownerId: profile.uid,
+                                              name: 'Your Scheduled Medicine',
+                                              startDate: target,
+                                              reminderTimes: [hhmm],
+                                              alarmEnabled:
+                                                  profile.optionalAlarmEnabled,
+                                            ),
+                                          ],
+                                    logs: logs,
+                                    allowOptionalAlarms:
+                                        profile.optionalAlarmEnabled,
+                                    snoozeMinutes:
+                                        profile.snoozeDurationMinutes,
+                                    alarmSoundUri: profile.alarmSoundUri,
+                                    vibrationEnabled: profile.vibrationEnabled,
+                                  );
+                                  final count = await NotificationService
+                                      .instance
+                                      .scheduleQuickTestInSeconds(
+                                    seconds: 120,
+                                    content: sampleContent,
+                                  );
+                                  await _loadPermissions();
+                                  if (mounted) {
+                                    showMediCareSuccessSnackBar(
+                                      context,
+                                      '2-minute test scheduled ($count queued). Close the app to verify.',
+                                    );
+                                  }
+                                },
+                              ),
+                            ],
                             MediCareCompactRow(
                               icon: Icons.auto_awesome_outlined,
                               iconColor: AppTheme.secondaryEmerald,
