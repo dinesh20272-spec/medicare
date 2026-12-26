@@ -57,6 +57,9 @@
         </receiver>
 
         <receiver
+            android:name=".MedicineNotificationReceiver"
+            android:exported="false" />
+        <receiver
             android:name=".MedicineAlarmReceiver"
             android:exported="false" />
         <service

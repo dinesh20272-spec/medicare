@@ -1,6 +1,4 @@
 import 'dart:async';
-import 'dart:typed_data';
-import 'dart:ui' show Color;
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
@@ -40,7 +38,6 @@ class NotificationService {
   NotificationService._();
   static final NotificationService instance = NotificationService._();
 
-  static const Color _brandColor = Color(0xFF007F73);
   static const String _reminderChannelId = 'medicare_reminders_v2';
 
   final FlutterLocalNotificationsPlugin _plugin =
@@ -109,6 +106,36 @@ class NotificationService {
       );
 
       _defaultAlarmUri = await AlarmSoundService.instance.getDefaultAlarmUri();
+
+      AlarmSoundService.instance.setNotificationActionHandler(
+        (method, payload) async {
+          final decoded = SlotNotificationContent.decodePayload(payload);
+          if (decoded == null) return;
+          if (method == 'onNotificationOpened') {
+            _openAlertController.add(decoded);
+          } else if (method == 'onNotificationTaken') {
+            await _markSlotTaken(decoded);
+          }
+        },
+      );
+
+      final nativeLaunchPayload =
+          await AlarmSoundService.instance.consumeInitialNotificationPayload();
+      if (nativeLaunchPayload != null && nativeLaunchPayload.isNotEmpty) {
+        final decoded = SlotNotificationContent.decodePayload(nativeLaunchPayload);
+        if (decoded != null) {
+          _pendingLaunchAlert = decoded;
+        }
+      }
+
+      final pendingTaken =
+          await AlarmSoundService.instance.consumePendingTakenPayloads();
+      for (final raw in pendingTaken) {
+        final decoded = SlotNotificationContent.decodePayload(raw);
+        if (decoded != null) {
+          unawaited(_markSlotTaken(decoded));
+        }
+      }
 
       final launchDetails = await _plugin.getNotificationAppLaunchDetails();
       if ((launchDetails?.didNotificationLaunchApp ?? false) &&
@@ -195,8 +222,9 @@ class NotificationService {
   Future<int> pendingNotificationCount() async {
     if (kIsWeb) return 0;
     await init();
-    final list = await _plugin.pendingNotificationRequests();
-    return list.length;
+    final nativeCount = await AlarmSoundService.instance.getNativeNotificationCount();
+    final pluginList = await _plugin.pendingNotificationRequests();
+    return nativeCount > 0 ? nativeCount : pluginList.length;
   }
 
   Future<void> handleNotificationResponse(
@@ -329,13 +357,7 @@ class NotificationService {
     await init();
     final mins = minutes ?? content.snoozeMinutes;
 
-    final androidImpl = _plugin.resolvePlatformSpecificImplementation<
-        AndroidFlutterLocalNotificationsPlugin>();
-    final canExact =
-        await androidImpl?.canScheduleExactNotifications() ?? false;
-
     final snoozeAt = DateTime.now().add(Duration(minutes: mins));
-    final tzSnooze = tz.TZDateTime.from(snoozeAt, tz.local);
     final snoozeId =
         TimeSlotHelper.snoozeNotificationId(content.dateKey, content.timeStr);
 
@@ -358,15 +380,30 @@ class NotificationService {
       items: content.items,
     );
 
-    await _scheduleWithFallback(
-      id: snoozeId,
+    await AlarmSoundService.instance.scheduleNativeNotification(
+      notifId: snoozeId,
+      scheduledTime: snoozeAt,
       title: snoozedContent.title,
-      body: snoozedContent.compactBody,
-      tzDate: tzSnooze,
+      compactBody: snoozedContent.compactBody,
+      bigBody: snoozedContent.bigTextBody,
+      summary: snoozedContent.summaryText,
       payload: content.encodePayload(),
-      details: _buildMandatoryNotificationDetails(snoozedContent),
-      preferExact: canExact,
+      snoozeMinutes: mins,
+      alarmEnabled: content.alarmEnabled,
+      soundUri: content.alarmSoundUri,
+      vibrate: content.vibrationEnabled,
     );
+    if (content.alarmEnabled) {
+      await AlarmSoundService.instance.scheduleNativeAlarm(
+        alarmId: snoozeId + 1,
+        scheduledTime: snoozeAt,
+        title: 'MediCare Alarm • ${content.slotLabel} (Snoozed)',
+        body: 'Time for ${content.compactBody}',
+        soundUri: content.alarmSoundUri,
+        vibrate: content.vibrationEnabled,
+        snoozeMinutes: mins,
+      );
+    }
   }
 
   Future<int> syncForProfile({
@@ -434,6 +471,7 @@ class NotificationService {
         ? alarmSoundUri
         : _defaultAlarmUri;
 
+    await AlarmSoundService.instance.cancelAllNativeNotifications();
     final pending = await _plugin.pendingNotificationRequests();
     for (final req in pending) {
       if (req.id < 9000000) {
@@ -466,18 +504,26 @@ class NotificationService {
         continue;
       }
 
-      // 1. MANDATORY MEDICINE NOTIFICATION
-      final notifOk = await _scheduleWithFallback(
-        id: slotContent.notificationId,
+      // 1. MANDATORY MEDICINE NOTIFICATION (Native AlarmManager.setAlarmClock + NotificationCompat)
+      final notifMode = await AlarmSoundService.instance.scheduleNativeNotification(
+        notifId: slotContent.notificationId,
+        scheduledTime: slotContent.scheduledTime,
         title: slotContent.title,
-        body: slotContent.compactBody,
-        tzDate: tzDate,
+        compactBody: slotContent.compactBody,
+        bigBody: slotContent.bigTextBody,
+        summary: slotContent.summaryText,
         payload: slotContent.encodePayload(),
-        details: _buildMandatoryNotificationDetails(slotContent),
-        preferExact: canExact,
-        isAlarm: false,
+        snoozeMinutes: snoozeMinutes,
+        alarmEnabled: slotContent.alarmEnabled,
+        soundUri: effectiveSoundUri,
+        vibrate: vibrationEnabled,
       );
-      if (notifOk) scheduledCount++;
+      if (notifMode != null) {
+        scheduledCount++;
+      } else {
+        lastScheduleError =
+            'Failed to schedule native notification id=${slotContent.notificationId}';
+      }
 
       // 2. OPTIONAL ALARM (Native Foreground Alarm Service + AudioAttributes.USAGE_ALARM)
       if (slotContent.alarmEnabled) {
@@ -507,143 +553,24 @@ class NotificationService {
     return scheduledCount;
   }
 
-  Future<bool> _scheduleWithFallback({
-    required int id,
-    required String title,
-    required String body,
-    required tz.TZDateTime tzDate,
-    required String payload,
-    required NotificationDetails details,
-    required bool preferExact,
-    bool isAlarm = false,
-  }) async {
-    final modes = <AndroidScheduleMode>[
-      if (isAlarm && preferExact) AndroidScheduleMode.alarmClock,
-      if (preferExact) AndroidScheduleMode.exactAllowWhileIdle,
-      AndroidScheduleMode.inexactAllowWhileIdle,
-    ];
-
-    for (final mode in modes) {
-      try {
-        await _plugin.zonedSchedule(
-          id: id,
-          title: title,
-          body: body,
-          scheduledDate: tzDate,
-          payload: payload,
-          notificationDetails: details,
-          androidScheduleMode: mode,
-        );
-        return true;
-      } catch (e) {
-        lastScheduleError = 'zonedSchedule($mode) id=$id: $e';
-        debugPrint('Schedule mode $mode failed for id=$id: $e');
-      }
-    }
-    return false;
-  }
-
-  NotificationDetails _buildMandatoryNotificationDetails(
-    SlotNotificationContent c,
-  ) {
-    final styleInformation = c.isGrouped
-        ? InboxStyleInformation(
-            c.inboxLines,
-            contentTitle: c.title,
-            summaryText: c.summaryText,
-          )
-        : BigTextStyleInformation(
-            c.bigTextBody,
-            contentTitle: c.title,
-            summaryText: c.summaryText,
-          );
-
-    final actions = <AndroidNotificationAction>[
-      const AndroidNotificationAction(
-        'taken',
-        'TAKEN',
-        showsUserInterface: false,
-        cancelNotification: true,
-        semanticAction: SemanticAction.markAsRead,
-      ),
-      const AndroidNotificationAction(
-        'snooze',
-        'SNOOZE',
-        showsUserInterface: false,
-        cancelNotification: true,
-      ),
-      const AndroidNotificationAction(
-        'view_details',
-        'VIEW DETAILS',
-        showsUserInterface: true,
-        contextual: true,
-      ),
-    ];
-
-    return NotificationDetails(
-      android: AndroidNotificationDetails(
-        _reminderChannelId,
-        'Medicine Reminders (Required)',
-        channelDescription:
-            'Compulsory scheduled medicine reminder notifications',
-        importance: Importance.max,
-        priority: Priority.high,
-        color: _brandColor,
-        subText: c.summaryText,
-        styleInformation: styleInformation,
-        playSound: true,
-        enableVibration: c.vibrationEnabled,
-        category: AndroidNotificationCategory.reminder,
-        audioAttributesUsage: AudioAttributesUsage.notification,
-        actions: actions,
-      ),
-    );
-  }
-
-  String _optionalAlarmChannelId(SlotNotificationContent c) {
-    final soundHash = (c.alarmSoundUri ?? 'default').hashCode & 0xFFFF;
-    final vibTag = c.vibrationEnabled ? 'v1' : 'v0';
-    return 'medicare_alarm_${vibTag}_$soundHash';
-  }
-
-  Future<void> _ensureOptionalAlarmChannel(SlotNotificationContent c) async {
-    final androidImpl = _plugin.resolvePlatformSpecificImplementation<
-        AndroidFlutterLocalNotificationsPlugin>();
-    if (androidImpl == null) return;
-    await androidImpl.createNotificationChannel(
-      AndroidNotificationChannel(
-        _optionalAlarmChannelId(c),
-        'Optional Medicine Alarms',
-        description: 'Optional high-priority alarm alerts for medicine doses',
-        importance: Importance.max,
-        bypassDnd: true,
-        playSound: true,
-        sound: (c.alarmSoundUri != null && c.alarmSoundUri!.isNotEmpty)
-            ? UriAndroidNotificationSound(c.alarmSoundUri!)
-            : null,
-        enableVibration: c.vibrationEnabled,
-        vibrationPattern: c.vibrationEnabled
-            ? Int64List.fromList([0, 500, 350, 500])
-            : null,
-        audioAttributesUsage: AudioAttributesUsage.alarm,
-      ),
-    );
-  }
-
   Future<void> showInstantTestNotification({
     required SlotNotificationContent content,
   }) async {
     if (kIsWeb) return;
     await init();
-    await _plugin.show(
-      id: content.notificationId,
+    await AlarmSoundService.instance.showNativeNotificationNow(
+      notifId: content.notificationId,
       title: content.title,
-      body: content.compactBody,
+      compactBody: content.compactBody,
+      bigBody: content.bigTextBody,
+      summary: content.summaryText,
       payload: content.encodePayload(),
-      notificationDetails: _buildMandatoryNotificationDetails(content),
+      snoozeMinutes: content.snoozeMinutes,
+      alarmEnabled: content.alarmEnabled,
+      soundUri: content.alarmSoundUri,
+      vibrate: content.vibrationEnabled,
     );
     if (content.alarmEnabled) {
-      await _ensureOptionalAlarmChannel(content);
       await AlarmSoundService.instance.startAlarmPlayback(
         uri: content.alarmSoundUri,
         vibrate: content.vibrationEnabled,
@@ -665,17 +592,19 @@ class NotificationService {
             await AlarmSoundService.instance.hasExactAlarmPermission();
     final nowLocal = DateTime.now();
     final fireAtLocal = nowLocal.add(Duration(seconds: seconds));
-    final fireAt = tz.TZDateTime.now(tz.local).add(Duration(seconds: seconds));
 
-    final notifOk = await _scheduleWithFallback(
-      id: 9900001,
+    final notifMode = await AlarmSoundService.instance.scheduleNativeNotification(
+      notifId: 9900001,
+      scheduledTime: fireAtLocal,
       title: content.title,
-      body: content.compactBody,
-      tzDate: fireAt,
+      compactBody: content.compactBody,
+      bigBody: content.bigTextBody,
+      summary: content.summaryText,
       payload: content.encodePayload(),
-      details: _buildMandatoryNotificationDetails(content),
-      preferExact: canExact,
-      isAlarm: false,
+      snoozeMinutes: content.snoozeMinutes,
+      alarmEnabled: content.alarmEnabled,
+      soundUri: content.alarmSoundUri,
+      vibrate: content.vibrationEnabled,
     );
     if (content.alarmEnabled) {
       await AlarmSoundService.instance.scheduleNativeAlarm(
@@ -689,13 +618,14 @@ class NotificationService {
       );
     }
     lastScheduleInfo =
-        'quickTest(${seconds}s): notifOk=$notifOk, alarm=${content.alarmEnabled}, exact=$canExact, tz=${tz.local.name}';
+        'quickTest(${seconds}s): notifMode=$notifMode, alarm=${content.alarmEnabled}, exact=$canExact, tz=${tz.local.name}';
     debugPrint(lastScheduleInfo);
     return pendingNotificationCount();
   }
 
   Future<void> cancelAll() async {
     await AlarmSoundService.instance.cancelAllNativeAlarms();
+    await AlarmSoundService.instance.cancelAllNativeNotifications();
     if (kIsWeb) return;
     await init();
     await _plugin.cancelAll();

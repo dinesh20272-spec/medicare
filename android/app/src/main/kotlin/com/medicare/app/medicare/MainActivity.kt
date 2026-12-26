@@ -18,87 +18,190 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
+    companion object {
+        private var activeChannel: MethodChannel? = null
+        private val mainThreadHandler = Handler(Looper.getMainLooper())
+
+        fun dispatchTakenPayloadIfAlive(payload: String): Boolean {
+            val ch = activeChannel ?: return false
+            mainThreadHandler.post {
+                ch.invokeMethod("onNotificationTaken", payload)
+            }
+            return true
+        }
+    }
+
     private val channelName = "com.medicare.app.medicare/alarm"
     private var mediaPlayer: MediaPlayer? = null
     private val mainHandler = Handler(Looper.getMainLooper())
     private var previewStopRunnable: Runnable? = null
+    private var pendingLaunchPayload: String? = null
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val payload = intent.getStringExtra(MedicineNotificationReceiver.EXTRA_PAYLOAD)
+        if (!payload.isNullOrEmpty()) {
+            val ch = activeChannel
+            if (ch != null) {
+                ch.invokeMethod("onNotificationOpened", payload)
+            } else {
+                pendingLaunchPayload = payload
+            }
+        }
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
-            .setMethodCallHandler { call, result ->
-                when (call.method) {
-                    "listAlarmSounds" -> {
-                        result.success(listAvailableAlarmSounds())
-                    }
-                    "getDefaultAlarmUri" -> {
-                        val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
-                            ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-                        result.success(uri?.toString() ?: "")
-                    }
-                    "hasExactAlarmPermission" -> {
-                        val am = getSystemService(Context.ALARM_SERVICE) as AlarmManager
-                        val canExact = Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
-                            am.canScheduleExactAlarms()
-                        result.success(canExact)
-                    }
-                    "scheduleNativeAlarm" -> {
-                        val alarmId = call.argument<Int>("alarmId") ?: 9800002
-                        val triggerAtMillis = call.argument<Number>("triggerAtMillis")?.toLong()
-                            ?: (System.currentTimeMillis() + 10_000L)
-                        val title = call.argument<String>("title") ?: "MediCare Alarm"
-                        val body = call.argument<String>("body") ?: "Time for your medicine"
-                        val soundUri = call.argument<String>("soundUri")
-                        val vibrate = call.argument<Boolean>("vibrate") ?: true
-                        val snoozeMinutes = call.argument<Int>("snoozeMinutes") ?: 10
-                        val mode = MedicineAlarmScheduler.schedule(
-                            context = this,
-                            alarmId = alarmId,
-                            triggerAtMillis = triggerAtMillis,
-                            title = title,
-                            body = body,
-                            soundUri = soundUri,
-                            vibrate = vibrate,
-                            snoozeMinutes = snoozeMinutes,
-                        )
-                        result.success(mode)
-                    }
-                    "cancelNativeAlarm" -> {
-                        val alarmId = call.argument<Int>("alarmId") ?: 0
-                        if (alarmId != 0) {
-                            MedicineAlarmScheduler.cancel(this, alarmId)
-                        }
-                        result.success(true)
-                    }
-                    "cancelAllNativeAlarms" -> {
-                        MedicineAlarmScheduler.cancelAll(this)
-                        stopAlarmAudio()
-                        stopService(Intent(this, MedicineAlarmService::class.java))
-                        result.success(true)
-                    }
-                    "previewAlarmSound" -> {
-                        val uriStr = call.argument<String>("uri")
-                        playAlarmAudio(uriStr, looping = false, vibrate = false)
-                        previewStopRunnable?.let { mainHandler.removeCallbacks(it) }
-                        val stopTask = Runnable { stopAlarmAudio() }
-                        previewStopRunnable = stopTask
-                        mainHandler.postDelayed(stopTask, 2800)
-                        result.success(true)
-                    }
-                    "startAlarmPlayback" -> {
-                        val uriStr = call.argument<String>("uri")
-                        val vibrate = call.argument<Boolean>("vibrate") ?: true
-                        playAlarmAudio(uriStr, looping = true, vibrate = vibrate)
-                        result.success(true)
-                    }
-                    "stopAlarmPlayback" -> {
-                        stopAlarmAudio()
-                        stopService(Intent(this, MedicineAlarmService::class.java))
-                        result.success(true)
-                    }
-                    else -> result.notImplemented()
+        val payloadFromLaunch = intent?.getStringExtra(MedicineNotificationReceiver.EXTRA_PAYLOAD)
+        if (!payloadFromLaunch.isNullOrEmpty()) {
+            pendingLaunchPayload = payloadFromLaunch
+        }
+        val channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
+        activeChannel = channel
+        channel.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "listAlarmSounds" -> {
+                    result.success(listAvailableAlarmSounds())
                 }
+                "getDefaultAlarmUri" -> {
+                    val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+                        ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+                    result.success(uri?.toString() ?: "")
+                }
+                "hasExactAlarmPermission" -> {
+                    val am = getSystemService(Context.ALARM_SERVICE) as AlarmManager
+                    val canExact = Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+                        am.canScheduleExactAlarms()
+                    result.success(canExact)
+                }
+                "consumeInitialNotificationPayload" -> {
+                    val p = pendingLaunchPayload
+                    pendingLaunchPayload = null
+                    result.success(p)
+                }
+                "consumePendingTakenPayloads" -> {
+                    result.success(MedicineNotificationReceiver.consumePendingTakenPayloads(this))
+                }
+                "showNativeNotificationNow" -> {
+                    val notifId = call.argument<Int>("notifId") ?: 9900001
+                    val title = call.argument<String>("title") ?: "MediCare • Medicine Reminder"
+                    val compactBody = call.argument<String>("compactBody") ?: "Time for your medicine"
+                    val bigBody = call.argument<String>("bigBody") ?: compactBody
+                    val summary = call.argument<String>("summary") ?: "Medicine Reminder"
+                    val payload = call.argument<String>("payload") ?: ""
+                    val snoozeMinutes = call.argument<Int>("snoozeMinutes") ?: 10
+                    val alarmEnabled = call.argument<Boolean>("alarmEnabled") ?: false
+                    val soundUri = call.argument<String>("soundUri")
+                    val vibrate = call.argument<Boolean>("vibrate") ?: true
+                    MedicineNotificationReceiver.showNotificationNow(
+                        context = this,
+                        notifId = notifId,
+                        title = title,
+                        compactBody = compactBody,
+                        bigBody = bigBody,
+                        summary = summary,
+                        payload = payload,
+                        snoozeMinutes = snoozeMinutes,
+                        alarmEnabled = alarmEnabled,
+                        soundUri = soundUri,
+                        vibrate = vibrate,
+                    )
+                    result.success(true)
+                }
+                "scheduleNativeNotification" -> {
+                    val notifId = call.argument<Int>("notifId") ?: 9900001
+                    val triggerAtMillis = call.argument<Number>("triggerAtMillis")?.toLong()
+                        ?: (System.currentTimeMillis() + 10_000L)
+                    val title = call.argument<String>("title") ?: "MediCare • Medicine Reminder"
+                    val compactBody = call.argument<String>("compactBody") ?: "Time for your medicine"
+                    val bigBody = call.argument<String>("bigBody") ?: compactBody
+                    val summary = call.argument<String>("summary") ?: "Medicine Reminder"
+                    val payload = call.argument<String>("payload") ?: ""
+                    val snoozeMinutes = call.argument<Int>("snoozeMinutes") ?: 10
+                    val alarmEnabled = call.argument<Boolean>("alarmEnabled") ?: false
+                    val soundUri = call.argument<String>("soundUri")
+                    val vibrate = call.argument<Boolean>("vibrate") ?: true
+                    val mode = MedicineNotificationScheduler.schedule(
+                        context = this,
+                        notifId = notifId,
+                        triggerAtMillis = triggerAtMillis,
+                        title = title,
+                        compactBody = compactBody,
+                        bigBody = bigBody,
+                        summary = summary,
+                        payload = payload,
+                        snoozeMinutes = snoozeMinutes,
+                        alarmEnabled = alarmEnabled,
+                        soundUri = soundUri,
+                        vibrate = vibrate,
+                    )
+                    result.success(mode)
+                }
+                "cancelAllNativeNotifications" -> {
+                    val cleared = MedicineNotificationScheduler.cancelAll(this)
+                    result.success(cleared)
+                }
+                "getNativeNotificationCount" -> {
+                    result.success(MedicineNotificationScheduler.count(this))
+                }
+                "scheduleNativeAlarm" -> {
+                    val alarmId = call.argument<Int>("alarmId") ?: 9800002
+                    val triggerAtMillis = call.argument<Number>("triggerAtMillis")?.toLong()
+                        ?: (System.currentTimeMillis() + 10_000L)
+                    val title = call.argument<String>("title") ?: "MediCare Alarm"
+                    val body = call.argument<String>("body") ?: "Time for your medicine"
+                    val soundUri = call.argument<String>("soundUri")
+                    val vibrate = call.argument<Boolean>("vibrate") ?: true
+                    val snoozeMinutes = call.argument<Int>("snoozeMinutes") ?: 10
+                    val mode = MedicineAlarmScheduler.schedule(
+                        context = this,
+                        alarmId = alarmId,
+                        triggerAtMillis = triggerAtMillis,
+                        title = title,
+                        body = body,
+                        soundUri = soundUri,
+                        vibrate = vibrate,
+                        snoozeMinutes = snoozeMinutes,
+                    )
+                    result.success(mode)
+                }
+                "cancelNativeAlarm" -> {
+                    val alarmId = call.argument<Int>("alarmId") ?: 0
+                    if (alarmId != 0) {
+                        MedicineAlarmScheduler.cancel(this, alarmId)
+                    }
+                    result.success(true)
+                }
+                "cancelAllNativeAlarms" -> {
+                    MedicineAlarmScheduler.cancelAll(this)
+                    stopAlarmAudio()
+                    stopService(Intent(this, MedicineAlarmService::class.java))
+                    result.success(true)
+                }
+                "previewAlarmSound" -> {
+                    val uriStr = call.argument<String>("uri")
+                    playAlarmAudio(uriStr, looping = false, vibrate = false)
+                    previewStopRunnable?.let { mainHandler.removeCallbacks(it) }
+                    val stopTask = Runnable { stopAlarmAudio() }
+                    previewStopRunnable = stopTask
+                    mainHandler.postDelayed(stopTask, 2800)
+                    result.success(true)
+                }
+                "startAlarmPlayback" -> {
+                    val uriStr = call.argument<String>("uri")
+                    val vibrate = call.argument<Boolean>("vibrate") ?: true
+                    playAlarmAudio(uriStr, looping = true, vibrate = vibrate)
+                    result.success(true)
+                }
+                "stopAlarmPlayback" -> {
+                    stopAlarmAudio()
+                    stopService(Intent(this, MedicineAlarmService::class.java))
+                    result.success(true)
+                }
+                else -> result.notImplemented()
             }
+        }
     }
 
     private fun listAvailableAlarmSounds(): List<Map<String, String>> {

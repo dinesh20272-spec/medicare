@@ -145,4 +145,122 @@ class AlarmSoundService {
       await _channel.invokeMethod<void>('cancelAllNativeAlarms');
     } catch (_) {}
   }
+
+  void setNotificationActionHandler(
+    Future<void> Function(String method, String payload) handler,
+  ) {
+    if (kIsWeb) return;
+    _channel.setMethodCallHandler((call) async {
+      final arg = call.arguments;
+      if (arg is String && arg.isNotEmpty) {
+        await handler(call.method, arg);
+      }
+    });
+  }
+
+  Future<String?> consumeInitialNotificationPayload() async {
+    if (kIsWeb) return null;
+    try {
+      return await _channel.invokeMethod<String>(
+        'consumeInitialNotificationPayload',
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<List<String>> consumePendingTakenPayloads() async {
+    if (kIsWeb) return const [];
+    try {
+      final raw = await _channel.invokeMethod<List<dynamic>>(
+        'consumePendingTakenPayloads',
+      );
+      return raw?.whereType<String>().toList() ?? const [];
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  Future<bool> showNativeNotificationNow({
+    required int notifId,
+    required String title,
+    required String compactBody,
+    required String bigBody,
+    required String summary,
+    required String payload,
+    int snoozeMinutes = 10,
+    bool alarmEnabled = false,
+    String? soundUri,
+    bool vibrate = true,
+  }) async {
+    if (kIsWeb) return false;
+    try {
+      final res = await _channel.invokeMethod<bool>('showNativeNotificationNow', {
+        'notifId': notifId,
+        'title': title,
+        'compactBody': compactBody,
+        'bigBody': bigBody,
+        'summary': summary,
+        'payload': payload,
+        'snoozeMinutes': snoozeMinutes,
+        'alarmEnabled': alarmEnabled,
+        'soundUri': soundUri ?? '',
+        'vibrate': vibrate,
+      });
+      return res ?? false;
+    } catch (e) {
+      debugPrint('showNativeNotificationNow error: $e');
+      return false;
+    }
+  }
+
+  Future<String?> scheduleNativeNotification({
+    required int notifId,
+    required DateTime scheduledTime,
+    required String title,
+    required String compactBody,
+    required String bigBody,
+    required String summary,
+    required String payload,
+    int snoozeMinutes = 10,
+    bool alarmEnabled = false,
+    String? soundUri,
+    bool vibrate = true,
+  }) async {
+    if (kIsWeb) return null;
+    try {
+      return await _channel.invokeMethod<String>('scheduleNativeNotification', {
+        'notifId': notifId,
+        'triggerAtMillis': scheduledTime.millisecondsSinceEpoch,
+        'title': title,
+        'compactBody': compactBody,
+        'bigBody': bigBody,
+        'summary': summary,
+        'payload': payload,
+        'snoozeMinutes': snoozeMinutes,
+        'alarmEnabled': alarmEnabled,
+        'soundUri': soundUri ?? '',
+        'vibrate': vibrate,
+      });
+    } catch (e) {
+      debugPrint('scheduleNativeNotification error: $e');
+      return null;
+    }
+  }
+
+  Future<void> cancelAllNativeNotifications() async {
+    if (kIsWeb) return;
+    try {
+      await _channel.invokeMethod<void>('cancelAllNativeNotifications');
+    } catch (_) {}
+  }
+
+  Future<int> getNativeNotificationCount() async {
+    if (kIsWeb) return 0;
+    try {
+      return await _channel.invokeMethod<int>('getNativeNotificationCount') ?? 0;
+    } catch (_) {
+      return 0;
+    }
+  }
 }
