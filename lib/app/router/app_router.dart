@@ -15,6 +15,7 @@ import '../../core/services/reminder_intelligence.dart';
 import '../../features/reminders/presentation/history_screen.dart';
 import '../../features/reminders/presentation/reminder_alert_screen.dart';
 import '../../features/settings/presentation/account_management_screen.dart';
+import '../../features/settings/presentation/notification_settings_screen.dart';
 import '../../features/settings/presentation/profile_screen.dart';
 import '../../features/settings/presentation/settings_screen.dart';
 import '../providers/app_providers.dart';
@@ -123,6 +124,10 @@ final routerProvider = Provider<GoRouter>((ref) {
           GoRoute(
             path: '/account-management',
             builder: (context, state) => const AccountManagementScreen(),
+          ),
+          GoRoute(
+            path: '/notification-settings',
+            builder: (context, state) => const NotificationSettingsScreen(),
           ),
         ],
       ),

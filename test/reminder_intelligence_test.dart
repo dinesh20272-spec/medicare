@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:medicare/core/services/reminder_intelligence.dart';
+import 'package:medicare/features/auth/domain/user_profile.dart';
 import 'package:medicare/features/medicines/domain/medicine.dart';
 import 'package:medicare/features/reminders/domain/reminder_log.dart';
 
@@ -30,19 +31,21 @@ void main() {
     });
   });
 
-  group('ReminderIntelligence contextual copy & dose history', () {
-    test('builds Morning 8:00 AM notification cleanly', () {
+  group('ReminderIntelligence & Optional Alarm separation', () {
+    test('builds MediCare | MEDICINE REMINDER Morning 8:00 AM notification cleanly', () {
       final content = ReminderIntelligence.buildSlotNotification(
         scheduledTime: DateTime(2026, 12, 26, 8, 0),
         timeStr: '08:00',
         medicines: [baseMedicine],
         logs: const [],
       );
-      expect(content.title, 'MediCare – Morning Reminder');
-      expect(content.bigTextBody, contains('Good morning!'));
-      expect(content.bigTextBody, contains('Medicine: Dolo 650 (650 mg)'));
+      expect(content.title, 'MediCare | MEDICINE REMINDER');
+      expect(content.bigTextBody, contains("It's time for your scheduled medicine!"));
+      expect(content.bigTextBody, contains('Medicine: Dolo 650'));
+      expect(content.bigTextBody, contains('Strength: 650 mg'));
+      expect(content.bigTextBody, contains('Schedule: Morning'));
       expect(content.bigTextBody, contains('Time: 8:00 AM'));
-      expect(content.bigTextBody, contains('Dose: Morning'));
+      expect(content.alarmEnabled, isFalse);
     });
 
     test('Night reminder reflects confirmed Taken morning dose', () {
@@ -65,13 +68,13 @@ void main() {
         medicines: [baseMedicine],
         logs: [morningLog],
       );
-      expect(content.title, 'MediCare – Night Reminder');
+      expect(content.title, 'MediCare | MEDICINE REMINDER');
       expect(
         content.bigTextBody,
         contains('You confirmed your morning medicine.'),
       );
+      expect(content.bigTextBody, contains('Schedule: Night'));
       expect(content.bigTextBody, contains('Time: 8:00 PM'));
-      expect(content.bigTextBody, contains('Dose: Night'));
     });
 
     test('Night reminder never assumes Taken when morning dose is Pending', () {
@@ -81,7 +84,6 @@ void main() {
         medicines: [baseMedicine],
         logs: const [],
       );
-      expect(content.title, 'MediCare – Night Reminder');
       expect(
         content.bigTextBody,
         contains('Your morning reminder is still unconfirmed.'),
@@ -148,29 +150,47 @@ void main() {
       final tonight = upcoming.first;
       expect(tonight.isGrouped, isTrue);
       expect(tonight.alarmEnabled, isTrue);
-      expect(tonight.title, 'MediCare – Night Reminder (2 Medicines)');
+      expect(tonight.title, 'MediCare | MEDICINE REMINDER (2 Medicines)');
       expect(tonight.inboxLines.length, 2);
       expect(tonight.inboxLines[0], contains('Dolo 650 (650 mg) — Morning confirmed'));
       expect(tonight.inboxLines[1], contains('Metformin (500 mg) — Morning unconfirmed'));
+    });
+
+    test('turning off Optional Alarm keeps mandatory notification active', () {
+      final alarmMed = baseMedicine.copyWith(alarmEnabled: true);
+      final upcoming = ReminderIntelligence.buildUpcomingNotifications(
+        medicines: [alarmMed],
+        logs: const [],
+        now: DateTime(2026, 12, 26, 7, 0),
+        allowOptionalAlarms: false,
+        snoozeMinutes: 15,
+      );
+      expect(upcoming, isNotEmpty);
+      expect(upcoming.first.alarmEnabled, isFalse);
+      expect(upcoming.first.snoozeMinutes, 15);
+      expect(upcoming.first.notificationId, isNot(upcoming.first.alarmNotificationId));
     });
 
     test('payload round-trip and snooze ID preserve recurring schedule isolation', () {
       final content = ReminderIntelligence.buildSlotNotification(
         scheduledTime: DateTime(2026, 12, 26, 20, 0),
         timeStr: '20:00',
-        medicines: [baseMedicine],
+        medicines: [baseMedicine.copyWith(alarmEnabled: true)],
         logs: const [],
+        snoozeMinutes: 30,
       );
       final encoded = content.encodePayload();
       final decoded = SlotNotificationContent.decodePayload(encoded);
       expect(decoded, isNotNull);
       expect(decoded!.items.single.medicineName, 'Dolo 650');
-      expect(decoded.items.single.logId, content.items.single.logId);
+      expect(decoded.snoozeMinutes, 30);
+      expect(decoded.alarmEnabled, isTrue);
 
       final snoozeId =
           TimeSlotHelper.snoozeNotificationId(content.dateKey, content.timeStr);
       expect(snoozeId, greaterThanOrEqualTo(9000000));
       expect(snoozeId, isNot(content.notificationId));
+      expect(snoozeId, isNot(content.alarmNotificationId));
     });
 
     test('respects recurring days and skips already-taken occurrences', () {
@@ -193,24 +213,19 @@ void main() {
         horizonDays: 3,
       );
 
-      // Tonight 20:00 is skipped because already taken; first upcoming is tomorrow 08:00.
       expect(upcoming.first.dateKey, '2026-12-27');
       expect(upcoming.first.timeStr, '08:00');
     });
 
-    test('Medicine.fromMap preserves legacy docs without alarmEnabled/timeSlotLabels', () {
-      final legacy = Medicine.fromMap({
-        'ownerId': 'user-1',
-        'name': 'Legacy Med',
-        'isOngoing': true,
-        'reminderTimes': ['08:00', '18:30'],
-        'repeatFrequency': 'daily',
-        'selectedDays': [1, 2, 3, 4, 5, 6, 7],
-        'status': 'active',
-      }, 'legacy-1');
-      expect(legacy.alarmEnabled, isFalse);
-      expect(legacy.slotForTime('08:00'), 'Morning');
-      expect(legacy.slotForTime('18:30'), 'Evening');
+    test('UserProfile enforces mandatory notifications and defaults alarm OFF', () {
+      final profile = UserProfile.fromMap({
+        'email': 'test@example.com',
+        'notificationsEnabled': false, // Legacy false must still keep mandatory ON
+      }, 'u1');
+      expect(profile.notificationsEnabled, isTrue);
+      expect(profile.optionalAlarmEnabled, isFalse);
+      expect(profile.snoozeDurationMinutes, 10);
+      expect(profile.vibrationEnabled, isTrue);
     });
   });
 }

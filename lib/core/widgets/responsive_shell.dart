@@ -19,6 +19,7 @@ class ResponsiveShell extends ConsumerWidget {
     if (currentLocation.startsWith('/profile') ||
         currentLocation.startsWith('/settings') ||
         currentLocation.startsWith('/account-management') ||
+        currentLocation.startsWith('/notification-settings') ||
         currentLocation.startsWith('/family')) {
       return 4;
     }

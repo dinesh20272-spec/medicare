@@ -1,0 +1,86 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+
+class AlarmSoundOption {
+  final String id;
+  final String title;
+  final String? uri;
+
+  const AlarmSoundOption({
+    required this.id,
+    required this.title,
+    this.uri,
+  });
+}
+
+class AlarmSoundService {
+  AlarmSoundService._();
+  static final AlarmSoundService instance = AlarmSoundService._();
+
+  static const MethodChannel _channel =
+      MethodChannel('com.medicare.app.medicare/alarm');
+
+  static const List<AlarmSoundOption> fallbackOptions = [
+    AlarmSoundOption(
+      id: 'default_alarm',
+      title: 'Default System Alarm',
+    ),
+    AlarmSoundOption(
+      id: 'gentle_chime',
+      title: 'Gentle Notification Tone',
+    ),
+  ];
+
+  Future<List<AlarmSoundOption>> listAvailableSounds() async {
+    if (kIsWeb) return fallbackOptions;
+    try {
+      final raw = await _channel.invokeMethod<List<dynamic>>('listAlarmSounds');
+      if (raw == null || raw.isEmpty) return fallbackOptions;
+      final options = <AlarmSoundOption>[];
+      for (final item in raw) {
+        if (item is Map) {
+          final id = (item['id'] as String?) ?? 'default_alarm';
+          final title = (item['title'] as String?) ?? 'Alarm Tone';
+          final uri = item['uri'] as String?;
+          options.add(
+            AlarmSoundOption(
+              id: id,
+              title: title,
+              uri: (uri != null && uri.isNotEmpty) ? uri : null,
+            ),
+          );
+        }
+      }
+      return options.isNotEmpty ? options : fallbackOptions;
+    } catch (_) {
+      return fallbackOptions;
+    }
+  }
+
+  Future<void> previewSound(String? uri) async {
+    if (kIsWeb) return;
+    try {
+      await _channel.invokeMethod<void>('previewAlarmSound', {'uri': uri ?? ''});
+    } catch (_) {}
+  }
+
+  Future<void> startAlarmPlayback({
+    String? uri,
+    bool vibrate = true,
+  }) async {
+    if (kIsWeb) return;
+    try {
+      await _channel.invokeMethod<void>('startAlarmPlayback', {
+        'uri': uri ?? '',
+        'vibrate': vibrate,
+      });
+    } catch (_) {}
+  }
+
+  Future<void> stopAlarmPlayback() async {
+    if (kIsWeb) return;
+    try {
+      await _channel.invokeMethod<void>('stopAlarmPlayback');
+    } catch (_) {}
+  }
+}

@@ -360,6 +360,12 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
             med,
             isNew: existing == null,
           );
+      final profile = ref.read(userProfileProvider).value;
+      if (_alarmEnabled && profile != null && !profile.optionalAlarmEnabled) {
+        await ref.read(authRepositoryProvider).saveProfile(
+              profile.copyWith(optionalAlarmEnabled: true),
+            );
+      }
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -608,9 +614,9 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
                           ),
                           SwitchListTile.adaptive(
                             contentPadding: EdgeInsets.zero,
-                            title: const Text('Optional Alarm Alert'),
+                            title: const Text('Enable Alarm'),
                             subtitle: const Text(
-                              'Notifications remain active. Enable for louder alarm alerts.',
+                              'Optional alarm sound at scheduled time. Medicine notifications remain mandatory.',
                             ),
                             value: _alarmEnabled,
                             onChanged: (v) => setState(() => _alarmEnabled = v),

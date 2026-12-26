@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -259,21 +258,13 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                               value: _appearanceLabel(profile.themeMode),
                               onTap: () => _pickAppearance(profile),
                             ),
-                            MediCareToggleRow(
+                            MediCareCompactRow(
                               icon: Icons.notifications_none_rounded,
-                              title: 'Notifications',
-                              value: profile.notificationsEnabled,
-                              onChanged: (v) async {
-                                if (v && !kIsWeb) {
-                                  await NotificationService.instance
-                                      .requestPermission();
-                                } else if (!v) {
-                                  await NotificationService.instance.cancelAll();
-                                }
-                                await _updateProfile(
-                                  profile.copyWith(notificationsEnabled: v),
-                                );
-                              },
+                              title: 'Notifications & Alarms',
+                              value: profile.optionalAlarmEnabled
+                                  ? 'Always on • Alarm ON'
+                                  : 'Always on',
+                              onTap: () => context.push('/notification-settings'),
                             ),
                             MediCareToggleRow(
                               icon: Icons.text_fields_rounded,

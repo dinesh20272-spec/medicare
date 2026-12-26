@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../app/providers/app_providers.dart';
 import '../../../app/theme/app_theme.dart';
+import '../../../core/services/alarm_sound_service.dart';
 import '../../../core/services/notification_service.dart';
 import '../../../core/services/reminder_intelligence.dart';
 import '../../../core/widgets/medicare_ui.dart';
@@ -26,6 +27,7 @@ class ReminderAlertScreen extends ConsumerStatefulWidget {
 class _ReminderAlertScreenState extends ConsumerState<ReminderAlertScreen> {
   final Map<String, String> _localStatuses = {};
   bool _busy = false;
+  bool _alarmPlaying = false;
 
   @override
   void initState() {
@@ -38,6 +40,33 @@ class _ReminderAlertScreenState extends ConsumerState<ReminderAlertScreen> {
         _localStatuses[item.logId] = existing.status;
       }
     }
+    if (widget.content.alarmEnabled) {
+      _alarmPlaying = true;
+      AlarmSoundService.instance.startAlarmPlayback(
+        uri: widget.content.alarmSoundUri,
+        vibrate: widget.content.vibrationEnabled,
+      );
+    }
+  }
+
+  @override
+  void dispose() {
+    if (_alarmPlaying) {
+      AlarmSoundService.instance.stopAlarmPlayback();
+    }
+    super.dispose();
+  }
+
+  Future<void> _stopAlarm() async {
+    HapticFeedback.mediumImpact();
+    await NotificationService.instance.stopAlarmForSlot(widget.content);
+    if (mounted) {
+      setState(() => _alarmPlaying = false);
+      showMediCareSuccessSnackBar(
+        context,
+        'Alarm stopped. Mandatory reminder remains visible until confirmed.',
+      );
+    }
   }
 
   Future<void> _recordAction(
@@ -47,7 +76,11 @@ class _ReminderAlertScreenState extends ConsumerState<ReminderAlertScreen> {
     final user = ref.read(authStateProvider).value;
     if (user == null) return;
     HapticFeedback.mediumImpact();
-    setState(() => _localStatuses[item.logId] = status);
+    await NotificationService.instance.stopAlarmForSlot(widget.content);
+    setState(() {
+      _alarmPlaying = false;
+      _localStatuses[item.logId] = status;
+    });
     try {
       final scheduledTime =
           DateTime.tryParse(item.scheduledIso) ?? widget.content.scheduledTime;
@@ -100,13 +133,21 @@ class _ReminderAlertScreenState extends ConsumerState<ReminderAlertScreen> {
 
   Future<void> _snooze() async {
     HapticFeedback.selectionClick();
+    final snoozeMins =
+        ref.read(userProfileProvider).value?.snoozeDurationMinutes ??
+            widget.content.snoozeMinutes;
     setState(() => _busy = true);
-    await NotificationService.instance.snoozeSlot(widget.content, minutes: 10);
+    await NotificationService.instance.stopAlarmForSlot(widget.content);
+    await NotificationService.instance
+        .snoozeSlot(widget.content, minutes: snoozeMins);
     if (mounted) {
-      setState(() => _busy = false);
+      setState(() {
+        _alarmPlaying = false;
+        _busy = false;
+      });
       showMediCareSuccessSnackBar(
         context,
-        'Snoozed for 10 minutes. Recurring schedule unchanged.',
+        'Snoozed for $snoozeMins minutes. Recurring schedule unchanged.',
       );
       context.pop();
     }
@@ -117,6 +158,9 @@ class _ReminderAlertScreenState extends ConsumerState<ReminderAlertScreen> {
     final c = widget.content;
     final formattedTime = TimeSlotHelper.format12Hour(c.timeStr);
     final greeting = TimeSlotHelper.greetingForSlot(c.slotLabel);
+    final snoozeMins =
+        ref.watch(userProfileProvider).value?.snoozeDurationMinutes ??
+            c.snoozeMinutes;
 
     return Scaffold(
       body: Container(
@@ -127,185 +171,256 @@ class _ReminderAlertScreenState extends ConsumerState<ReminderAlertScreen> {
             colors: [
               Color(0xFF005B54),
               Color(0xFF007F73),
-              Color(0xFF00A896),
+              Color(0xFF00BFA5),
               Color(0xFF19B5C5),
             ],
           ),
         ),
-        child: SafeArea(
-          child: Column(
-            children: [
-              Padding(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                child: Row(
-                  children: [
-                    IconButton(
-                      onPressed: () => context.pop(),
-                      icon: const Icon(Icons.close_rounded, color: Colors.white),
-                      tooltip: 'Close',
-                    ),
-                    const Expanded(
-                      child: Text(
-                        'MediCare Reminder',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 18,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 48),
-                  ],
+        child: Stack(
+          children: [
+            // Soft glowing cyan & emerald ambient highlights
+            Positioned(
+              top: -60,
+              right: -50,
+              child: Container(
+                width: 220,
+                height: 220,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: const Color(0xFF64FFDA).withValues(alpha: 0.16),
                 ),
               ),
-              Expanded(
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
-                  child: Center(
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 560),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
+            ),
+            Positioned(
+              bottom: -70,
+              left: -40,
+              child: Container(
+                width: 240,
+                height: 240,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: const Color(0xFF19B5C5).withValues(alpha: 0.2),
+                ),
+              ),
+            ),
+            SafeArea(
+              child: TweenAnimationBuilder<double>(
+                tween: Tween(begin: 0.94, end: 1.0),
+                duration: const Duration(milliseconds: 300),
+                curve: Curves.easeOutCubic,
+                builder: (context, scale, child) => Transform.scale(
+                  scale: scale,
+                  child: child,
+                ),
+                child: Column(
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 8),
+                      child: Row(
                         children: [
-                          // Glassmorphism Slot Header Card
-                          _GlassPanel(
+                          IconButton(
+                            onPressed: () {
+                              NotificationService.instance.stopAlarmForSlot(c);
+                              context.pop();
+                            },
+                            icon: const Icon(Icons.close_rounded,
+                                color: Colors.white),
+                            tooltip: 'Close',
+                          ),
+                          const Expanded(
+                            child: Text(
+                              'MediCare | MEDICINE REMINDER',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 15,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: 0.4,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 48),
+                        ],
+                      ),
+                    ),
+                    Expanded(
+                      child: SingleChildScrollView(
+                        padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
+                        child: Center(
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 560),
                             child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
-                                Row(
-                                  children: [
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(
-                                          horizontal: 12, vertical: 6),
-                                      decoration: BoxDecoration(
-                                        color: Colors.white
-                                            .withValues(alpha: 0.22),
-                                        borderRadius: BorderRadius.circular(20),
-                                      ),
-                                      child: Row(
-                                        mainAxisSize: MainAxisSize.min,
+                                _GlassPanel(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Row(
                                         children: [
-                                          const Icon(
-                                            Icons.schedule_rounded,
-                                            color: Colors.white,
-                                            size: 16,
-                                          ),
-                                          const SizedBox(width: 6),
-                                          Text(
-                                            '${c.slotLabel} • $formattedTime',
-                                            style: const TextStyle(
-                                              color: Colors.white,
-                                              fontWeight: FontWeight.w700,
-                                              fontSize: 13,
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(
+                                                horizontal: 12, vertical: 6),
+                                            decoration: BoxDecoration(
+                                              color: Colors.white
+                                                  .withValues(alpha: 0.22),
+                                              borderRadius:
+                                                  BorderRadius.circular(20),
+                                            ),
+                                            child: Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                const Icon(
+                                                  Icons.schedule_rounded,
+                                                  color: Colors.white,
+                                                  size: 16,
+                                                ),
+                                                const SizedBox(width: 6),
+                                                Text(
+                                                  '${c.slotLabel} • $formattedTime',
+                                                  style: const TextStyle(
+                                                    color: Colors.white,
+                                                    fontWeight: FontWeight.w700,
+                                                    fontSize: 13,
+                                                  ),
+                                                ),
+                                              ],
                                             ),
                                           ),
-                                        ],
-                                      ),
-                                    ),
-                                    const Spacer(),
-                                    if (c.alarmEnabled)
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(
-                                            horizontal: 10, vertical: 5),
-                                        decoration: BoxDecoration(
-                                          color: Colors.white
-                                              .withValues(alpha: 0.18),
-                                          borderRadius:
-                                              BorderRadius.circular(16),
-                                        ),
-                                        child: const Row(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            Icon(Icons.alarm_on_rounded,
-                                                color: Colors.white, size: 15),
-                                            SizedBox(width: 4),
-                                            Text(
-                                              'Alarm',
-                                              style: TextStyle(
-                                                color: Colors.white,
-                                                fontSize: 12,
-                                                fontWeight: FontWeight.w600,
+                                          const Spacer(),
+                                          if (c.alarmEnabled)
+                                            Container(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                      horizontal: 10,
+                                                      vertical: 5),
+                                              decoration: BoxDecoration(
+                                                color: Colors.white
+                                                    .withValues(alpha: 0.2),
+                                                borderRadius:
+                                                    BorderRadius.circular(16),
+                                              ),
+                                              child: Row(
+                                                mainAxisSize: MainAxisSize.min,
+                                                children: [
+                                                  Icon(
+                                                    _alarmPlaying
+                                                        ? Icons
+                                                            .notifications_active_rounded
+                                                        : Icons.alarm_on_rounded,
+                                                    color: Colors.white,
+                                                    size: 15,
+                                                  ),
+                                                  const SizedBox(width: 4),
+                                                  Text(
+                                                    _alarmPlaying
+                                                        ? 'Alarm Active'
+                                                        : 'Alarm',
+                                                    style: const TextStyle(
+                                                      color: Colors.white,
+                                                      fontSize: 12,
+                                                      fontWeight:
+                                                          FontWeight.w700,
+                                                    ),
+                                                  ),
+                                                ],
                                               ),
                                             ),
-                                          ],
+                                        ],
+                                      ),
+                                      const SizedBox(height: 14),
+                                      Text(
+                                        c.isGrouped
+                                            ? '$greeting ${c.items.length} medicines scheduled'
+                                            : "$greeting It's time for your scheduled medicine!",
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 21,
+                                          fontWeight: FontWeight.w800,
+                                          height: 1.25,
                                         ),
                                       ),
-                                  ],
-                                ),
-                                const SizedBox(height: 14),
-                                Text(
-                                  c.isGrouped
-                                      ? '$greeting ${c.items.length} medicines scheduled'
-                                      : '$greeting Time for your ${c.slotLabel.toLowerCase()} dose',
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 22,
-                                    fontWeight: FontWeight.w800,
-                                    height: 1.25,
+                                      const SizedBox(height: 6),
+                                      Text(
+                                        'Schedule: ${c.slotLabel} • Time: $formattedTime',
+                                        style: TextStyle(
+                                          color: Colors.white
+                                              .withValues(alpha: 0.88),
+                                          fontSize: 13.5,
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                 ),
-                                const SizedBox(height: 6),
-                                Text(
-                                  'Date: ${c.dateKey} • Verify each medicine before marking Taken.',
-                                  style: TextStyle(
-                                    color: Colors.white.withValues(alpha: 0.86),
-                                    fontSize: 13,
+                                if (_alarmPlaying) ...[
+                                  const SizedBox(height: 12),
+                                  FilledButton.icon(
+                                    onPressed: _stopAlarm,
+                                    style: FilledButton.styleFrom(
+                                      backgroundColor: Colors.white,
+                                      foregroundColor: AppTheme.dangerRed,
+                                    ),
+                                    icon: const Icon(Icons.alarm_off_rounded),
+                                    label: const Text('Stop Alarm'),
+                                  ),
+                                ],
+                                const SizedBox(height: 16),
+                                for (final item in c.items) ...[
+                                  _MedicineOccurrenceGlassCard(
+                                    item: item,
+                                    currentStatus: _localStatuses[item.logId],
+                                    onTaken: _busy
+                                        ? null
+                                        : () =>
+                                            _recordAction(item, 'completed'),
+                                    onSkip: _busy
+                                        ? null
+                                        : () => _recordAction(item, 'skipped'),
+                                  ),
+                                  const SizedBox(height: 12),
+                                ],
+                                const SizedBox(height: 8),
+                                if (c.items.length > 1) ...[
+                                  FilledButton.icon(
+                                    onPressed: _busy ? null : _markAllTaken,
+                                    style: FilledButton.styleFrom(
+                                      backgroundColor: Colors.white,
+                                      foregroundColor: AppTheme.primaryTeal,
+                                    ),
+                                    icon: const Icon(Icons.done_all_rounded),
+                                    label: const Text('Mark All Taken'),
+                                  ),
+                                  const SizedBox(height: 10),
+                                ],
+                                OutlinedButton.icon(
+                                  onPressed: _busy ? null : _snooze,
+                                  style: OutlinedButton.styleFrom(
+                                    foregroundColor: Colors.white,
+                                    side: BorderSide(
+                                      color:
+                                          Colors.white.withValues(alpha: 0.65),
+                                    ),
+                                  ),
+                                  icon: const Icon(Icons.snooze_rounded),
+                                  label: Text(
+                                    c.alarmEnabled
+                                        ? 'Snooze Alarm ($snoozeMins min)'
+                                        : 'Snooze ($snoozeMins min)',
                                   ),
                                 ),
                               ],
                             ),
                           ),
-                          const SizedBox(height: 16),
-
-                          // Individual Medicine Cards inside this slot
-                          for (final item in c.items) ...[
-                            _MedicineOccurrenceGlassCard(
-                              item: item,
-                              currentStatus: _localStatuses[item.logId],
-                              onTaken: _busy
-                                  ? null
-                                  : () => _recordAction(item, 'completed'),
-                              onSkip: _busy
-                                  ? null
-                                  : () => _recordAction(item, 'skipped'),
-                            ),
-                            const SizedBox(height: 12),
-                          ],
-
-                          const SizedBox(height: 8),
-                          if (c.items.length > 1) ...[
-                            FilledButton.icon(
-                              onPressed: _busy ? null : _markAllTaken,
-                              style: FilledButton.styleFrom(
-                                backgroundColor: Colors.white,
-                                foregroundColor: AppTheme.primaryTeal,
-                              ),
-                              icon: const Icon(Icons.done_all_rounded),
-                              label: const Text('Mark All Taken'),
-                            ),
-                            const SizedBox(height: 10),
-                          ],
-                          OutlinedButton.icon(
-                            onPressed: _busy ? null : _snooze,
-                            style: OutlinedButton.styleFrom(
-                              foregroundColor: Colors.white,
-                              side: BorderSide(
-                                color: Colors.white.withValues(alpha: 0.6),
-                              ),
-                            ),
-                            icon: const Icon(Icons.snooze_rounded),
-                            label: const Text('Snooze 10 Minutes'),
-                          ),
-                        ],
+                        ),
                       ),
                     ),
-                  ),
+                  ],
                 ),
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );
@@ -321,15 +436,15 @@ class _GlassPanel extends StatelessWidget {
     return ClipRRect(
       borderRadius: BorderRadius.circular(24),
       child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+        filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
         child: Container(
           padding: const EdgeInsets.all(20),
           decoration: BoxDecoration(
             color: Colors.white.withValues(alpha: 0.16),
             borderRadius: BorderRadius.circular(24),
             border: Border.all(
-              color: Colors.white.withValues(alpha: 0.28),
-              width: 1.2,
+              color: Colors.white.withValues(alpha: 0.34),
+              width: 1.3,
             ),
           ),
           child: child,
@@ -412,7 +527,7 @@ class _MedicineOccurrenceGlassCard extends StatelessWidget {
                         ),
                         if (item.strength != null && item.strength!.isNotEmpty)
                           Text(
-                            item.strength!,
+                            'Strength: ${item.strength}',
                             style: const TextStyle(
                               color: AppTheme.textSlate,
                               fontSize: 13.5,
@@ -490,7 +605,7 @@ class _MedicineOccurrenceGlassCard extends StatelessWidget {
                     child: FilledButton.icon(
                       onPressed: onTaken,
                       icon: const Icon(Icons.check_rounded, size: 18),
-                      label: Text(isTaken ? 'Confirmed Taken' : 'Taken'),
+                      label: Text(isTaken ? 'Confirmed Taken' : 'TAKEN'),
                     ),
                   ),
                   const SizedBox(width: 10),

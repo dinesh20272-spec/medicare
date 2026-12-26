@@ -67,13 +67,17 @@ final todayRemindersProvider = Provider<List<TodayReminderItem>>((ref) {
   final logs = ref.watch(reminderLogsProvider).value ?? const [];
   final profile = ref.watch(userProfileProvider).value;
 
-  // Keep scheduled local notifications aligned with both medicines and real
-  // dose confirmation logs whenever either updates.
-  if (profile == null || profile.notificationsEnabled) {
-    NotificationService.instance.rescheduleAll(medicines, logs: logs);
-  } else {
-    NotificationService.instance.cancelAll();
-  }
+  // Mandatory medicine notifications remain always enabled whenever active
+  // schedules exist; optional alarm preferences customize alarm audio,
+  // vibration, and snooze duration independently.
+  NotificationService.instance.rescheduleAll(
+    medicines,
+    logs: logs,
+    allowOptionalAlarms: profile?.optionalAlarmEnabled ?? true,
+    snoozeMinutes: profile?.snoozeDurationMinutes ?? 10,
+    alarmSoundUri: profile?.alarmSoundUri,
+    vibrationEnabled: profile?.vibrationEnabled ?? true,
+  );
 
   final now = DateTime.now();
   final logById = {for (final l in logs) l.id: l};

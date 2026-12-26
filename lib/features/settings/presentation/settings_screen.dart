@@ -93,15 +93,32 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       color: groupBg,
                       borderRadius: BorderRadius.circular(16),
                     ),
-                    child: ListTile(
-                      leading: const Icon(Icons.manage_accounts_outlined,
-                          color: AppTheme.primaryTeal),
-                      title: const Text('Account Management'),
-                      subtitle: const Text(
-                        'Connected accounts, accessibility & delete account',
-                      ),
-                      trailing: const Icon(Icons.chevron_right_rounded),
-                      onTap: () => context.push('/account-management'),
+                    child: Column(
+                      children: [
+                        ListTile(
+                          leading: const Icon(
+                            Icons.notifications_active_outlined,
+                            color: AppTheme.primaryTeal,
+                          ),
+                          title: const Text('Notifications & Alarms'),
+                          subtitle: const Text(
+                            'Mandatory reminders, alarm sound & snooze',
+                          ),
+                          trailing: const Icon(Icons.chevron_right_rounded),
+                          onTap: () => context.push('/notification-settings'),
+                        ),
+                        Divider(height: 1, indent: 56, color: dividerColor),
+                        ListTile(
+                          leading: const Icon(Icons.manage_accounts_outlined,
+                              color: AppTheme.primaryTeal),
+                          title: const Text('Account Management'),
+                          subtitle: const Text(
+                            'Connected accounts, accessibility & delete account',
+                          ),
+                          trailing: const Icon(Icons.chevron_right_rounded),
+                          onTap: () => context.push('/account-management'),
+                        ),
+                      ],
                     ),
                   ),
                   const SizedBox(height: 16),
@@ -138,10 +155,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                           leading: const Icon(Icons.info_outline_rounded,
                               color: AppTheme.primaryTeal),
                           title: const Text('About MediCare'),
-                          trailing: const Text('v1.0.7'),
+                          trailing: const Text('v1.0.8'),
                           onTap: () => _showInfo(
                             'About MediCare',
-                            'MediCare – Smart Medicine Reminder (v1.0.7)\n\n'
+                            'MediCare – Smart Medicine Reminder (v1.0.8)\n\n'
                                 'Manage your daily medicine schedules, scan labels locally with OCR, and share care schedules securely with family members.\n\n'
                                 '${AppConstants.medicalDisclaimer}',
                           ),

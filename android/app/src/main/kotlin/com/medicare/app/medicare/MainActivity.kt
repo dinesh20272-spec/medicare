@@ -1,5 +1,181 @@
 package com.medicare.app.medicare
 
+import android.content.Context
+import android.media.AudioAttributes
+import android.media.MediaPlayer
+import android.media.RingtoneManager
+import android.net.Uri
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodChannel
 
-class MainActivity : FlutterActivity()
+class MainActivity : FlutterActivity() {
+    private val channelName = "com.medicare.app.medicare/alarm"
+    private var mediaPlayer: MediaPlayer? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var previewStopRunnable: Runnable? = null
+
+    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+        super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "listAlarmSounds" -> {
+                        result.success(listAvailableAlarmSounds())
+                    }
+                    "previewAlarmSound" -> {
+                        val uriStr = call.argument<String>("uri")
+                        playAlarmAudio(uriStr, looping = false, vibrate = false)
+                        previewStopRunnable?.let { mainHandler.removeCallbacks(it) }
+                        val stopTask = Runnable { stopAlarmAudio() }
+                        previewStopRunnable = stopTask
+                        mainHandler.postDelayed(stopTask, 2800)
+                        result.success(true)
+                    }
+                    "startAlarmPlayback" -> {
+                        val uriStr = call.argument<String>("uri")
+                        val vibrate = call.argument<Boolean>("vibrate") ?: true
+                        playAlarmAudio(uriStr, looping = true, vibrate = vibrate)
+                        result.success(true)
+                    }
+                    "stopAlarmPlayback" -> {
+                        stopAlarmAudio()
+                        result.success(true)
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+    }
+
+    private fun listAvailableAlarmSounds(): List<Map<String, String>> {
+        val list = mutableListOf<Map<String, String>>()
+        val defaultAlarmUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+            ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+        list.add(
+            mapOf(
+                "id" to "default_alarm",
+                "title" to "Default System Alarm",
+                "uri" to (defaultAlarmUri?.toString() ?: "")
+            )
+        )
+
+        val defaultNotifUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+        if (defaultNotifUri != null) {
+            list.add(
+                mapOf(
+                    "id" to "gentle_chime",
+                    "title" to "Gentle Notification Tone",
+                    "uri" to defaultNotifUri.toString()
+                )
+            )
+        }
+
+        try {
+            val manager = RingtoneManager(this)
+            manager.setType(RingtoneManager.TYPE_ALARM)
+            val cursor = manager.cursor
+            var count = 0
+            while (cursor != null && cursor.moveToNext() && count < 12) {
+                val title = cursor.getString(RingtoneManager.TITLE_COLUMN_INDEX) ?: "Alarm Tone"
+                val uri = manager.getRingtoneUri(cursor.position)?.toString() ?: continue
+                if (list.none { it["uri"] == uri }) {
+                    list.add(
+                        mapOf(
+                            "id" to "alarm_$count",
+                            "title" to title,
+                            "uri" to uri
+                        )
+                    )
+                    count++
+                }
+            }
+        } catch (_: Exception) {
+            // Fallback gracefully to system defaults on restricted devices.
+        }
+        return list
+    }
+
+    private fun playAlarmAudio(uriStr: String?, looping: Boolean, vibrate: Boolean) {
+        stopAlarmAudio()
+        try {
+            val targetUri = if (!uriStr.isNullOrEmpty()) {
+                Uri.parse(uriStr)
+            } else {
+                RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+                    ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+            }
+            if (targetUri != null) {
+                val player = MediaPlayer()
+                player.setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_ALARM)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build()
+                )
+                player.setDataSource(this, targetUri)
+                player.isLooping = looping
+                player.prepare()
+                player.start()
+                mediaPlayer = player
+            }
+        } catch (_: Exception) {
+            // Ignore playback failure cleanly if device restricts audio focus.
+        }
+
+        if (vibrate) {
+            startVibration()
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun startVibration() {
+        try {
+            val pattern = longArrayOf(0, 500, 400, 500)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val vm = getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
+                vm?.defaultVibrator?.vibrate(VibrationEffect.createWaveform(pattern, 0))
+            } else {
+                val vibrator = getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    vibrator?.vibrate(VibrationEffect.createWaveform(pattern, 0))
+                } else {
+                    vibrator?.vibrate(pattern, 0)
+                }
+            }
+        } catch (_: Exception) {}
+    }
+
+    @Suppress("DEPRECATION")
+    private fun stopAlarmAudio() {
+        previewStopRunnable?.let { mainHandler.removeCallbacks(it) }
+        previewStopRunnable = null
+        try {
+            mediaPlayer?.let {
+                if (it.isPlaying) it.stop()
+                it.release()
+            }
+        } catch (_: Exception) {}
+        mediaPlayer = null
+
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val vm = getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
+                vm?.defaultVibrator?.cancel()
+            } else {
+                val vibrator = getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+                vibrator?.cancel()
+            }
+        } catch (_: Exception) {}
+    }
+
+    override fun onDestroy() {
+        stopAlarmAudio()
+        super.onDestroy()
+    }
+}

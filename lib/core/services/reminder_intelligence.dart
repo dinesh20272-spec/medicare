@@ -121,6 +121,7 @@ class ScheduledOccurrencePayloadItem {
 
 class SlotNotificationContent {
   final int notificationId;
+  final int alarmNotificationId;
   final DateTime scheduledTime;
   final String dateKey;
   final String timeStr;
@@ -131,10 +132,14 @@ class SlotNotificationContent {
   final List<String> inboxLines;
   final String summaryText;
   final bool alarmEnabled;
+  final int snoozeMinutes;
+  final String? alarmSoundUri;
+  final bool vibrationEnabled;
   final List<ScheduledOccurrencePayloadItem> items;
 
   const SlotNotificationContent({
     required this.notificationId,
+    required this.alarmNotificationId,
     required this.scheduledTime,
     required this.dateKey,
     required this.timeStr,
@@ -145,6 +150,9 @@ class SlotNotificationContent {
     required this.inboxLines,
     required this.summaryText,
     required this.alarmEnabled,
+    this.snoozeMinutes = 10,
+    this.alarmSoundUri,
+    this.vibrationEnabled = true,
     required this.items,
   });
 
@@ -156,6 +164,9 @@ class SlotNotificationContent {
         'slotLabel': slotLabel,
         'scheduledIso': scheduledTime.toIso8601String(),
         'alarmEnabled': alarmEnabled,
+        'snoozeMinutes': snoozeMinutes,
+        'alarmSoundUri': alarmSoundUri,
+        'vibrationEnabled': vibrationEnabled,
         'items': items.map((i) => i.toJson()).toList(),
       });
 
@@ -178,18 +189,26 @@ class SlotNotificationContent {
       final slotLabel = (decoded['slotLabel'] as String?) ??
           TimeSlotHelper.slotForTime(timeStr);
       final alarmEnabled = (decoded['alarmEnabled'] as bool?) ?? false;
+      final snoozeMinutes = (decoded['snoozeMinutes'] as num?)?.toInt() ?? 10;
+      final alarmSoundUri = decoded['alarmSoundUri'] as String?;
+      final vibrationEnabled = (decoded['vibrationEnabled'] as bool?) ?? true;
       return SlotNotificationContent(
         notificationId: TimeSlotHelper.slotNotificationId(dateKey, timeStr),
+        alarmNotificationId:
+            TimeSlotHelper.alarmNotificationId(dateKey, timeStr),
         scheduledTime: scheduledTime,
         dateKey: dateKey,
         timeStr: timeStr,
         slotLabel: slotLabel,
-        title: 'MediCare – $slotLabel Reminder',
+        title: 'MediCare | MEDICINE REMINDER',
         compactBody: rawItems.map((e) => e.medicineName).join(', '),
         bigTextBody: rawItems.map((e) => e.medicineName).join('\n'),
         inboxLines: rawItems.map((e) => e.medicineName).toList(),
-        summaryText: TimeSlotHelper.format12Hour(timeStr),
+        summaryText: '$slotLabel • ${TimeSlotHelper.format12Hour(timeStr)}',
         alarmEnabled: alarmEnabled,
+        snoozeMinutes: snoozeMinutes,
+        alarmSoundUri: alarmSoundUri,
+        vibrationEnabled: vibrationEnabled,
         items: rawItems,
       );
     } catch (_) {
@@ -208,13 +227,6 @@ class TimeSlotHelper {
     'Night',
     'Custom',
   ];
-
-  static const Map<String, String> defaultTimesForSlot = {
-    'Morning': '08:00',
-    'Afternoon': '13:00',
-    'Evening': '18:00',
-    'Night': '20:00',
-  };
 
   static String slotForTime(String hhmm, {Map<String, String>? overrides}) {
     final override = overrides?[hhmm];
@@ -260,12 +272,19 @@ class TimeSlotHelper {
     return '${medicineId}_${dateKey(date)}_${hhmm.replaceAll(':', '')}';
   }
 
+  /// Mandatory notification ID space: 100,000 .. 4,999,999
   static int slotNotificationId(String dateKey, String hhmm) {
     final key = '$dateKey|$hhmm';
     final hash = key.codeUnits.fold<int>(0, (a, b) => (a * 31 + b) & 0x3FFFFFF);
-    return 100000 + (hash % 8000000);
+    return 100000 + (hash % 4800000);
   }
 
+  /// Optional alarm notification ID space: 5,000,000 .. 8,999,999
+  static int alarmNotificationId(String dateKey, String hhmm) {
+    return 5000000 + (slotNotificationId(dateKey, hhmm) % 3900000);
+  }
+
+  /// One-off snooze notification ID space: 9,000,000+
   static int snoozeNotificationId(String dateKey, String hhmm) {
     return 9000000 + (slotNotificationId(dateKey, hhmm) % 900000);
   }
@@ -285,8 +304,6 @@ class ReminderIntelligence {
       return const PreviousDoseContext(state: PreviousDoseState.none);
     }
 
-    // Walk back from current date up to 7 days to find the most recent
-    // scheduled occurrence strictly before `scheduledTime`.
     for (var backDays = 0; backDays <= 7; backDays++) {
       final candidateDate = DateTime(
         scheduledTime.year,
@@ -346,6 +363,10 @@ class ReminderIntelligence {
     required List<ReminderLog> logs,
     required DateTime now,
     int horizonDays = 7,
+    bool allowOptionalAlarms = true,
+    int snoozeMinutes = 10,
+    String? alarmSoundUri,
+    bool vibrationEnabled = true,
   }) {
     final logById = {for (final l in logs) l.id: l};
     final grouped = <String, List<(Medicine, DateTime, String)>>{};
@@ -374,7 +395,6 @@ class ReminderIntelligence {
           if (!targetDate.isAfter(now)) continue;
           if (!med.isScheduledOnDate(targetDate)) continue;
 
-          // Skip occurrences the user already explicitly handled (Taken or Skipped).
           final id = TimeSlotHelper.logId(med.id, targetDate, timeStr);
           final existingLog = logById[id];
           if (existingLog != null &&
@@ -401,6 +421,10 @@ class ReminderIntelligence {
           timeStr: tStr,
           medicines: entries.map((e) => e.$1).toList(),
           logs: logs,
+          allowOptionalAlarms: allowOptionalAlarms,
+          snoozeMinutes: snoozeMinutes,
+          alarmSoundUri: alarmSoundUri,
+          vibrationEnabled: vibrationEnabled,
         ),
       );
     }
@@ -412,6 +436,10 @@ class ReminderIntelligence {
     required String timeStr,
     required List<Medicine> medicines,
     required List<ReminderLog> logs,
+    bool allowOptionalAlarms = true,
+    int snoozeMinutes = 10,
+    String? alarmSoundUri,
+    bool vibrationEnabled = true,
   }) {
     final dKey = TimeSlotHelper.dateKey(scheduledTime);
     final formattedTime = TimeSlotHelper.format12Hour(timeStr);
@@ -419,9 +447,8 @@ class ReminderIntelligence {
     final primarySlot = slotLabels.length == 1
         ? slotLabels.first
         : TimeSlotHelper.slotForTime(timeStr);
-    final lowerSlot = primarySlot.toLowerCase();
-    final greeting = TimeSlotHelper.greetingForSlot(primarySlot);
-    final anyAlarm = medicines.any((m) => m.alarmEnabled);
+    final anyAlarm =
+        allowOptionalAlarms && medicines.any((m) => m.alarmEnabled);
 
     final payloadItems = <ScheduledOccurrencePayloadItem>[];
     final inboxLines = <String>[];
@@ -434,6 +461,7 @@ class ReminderIntelligence {
         logs: logs,
       );
       final logId = TimeSlotHelper.logId(med.id, scheduledTime, timeStr);
+      final medAlarm = allowOptionalAlarms && med.alarmEnabled;
       payloadItems.add(
         ScheduledOccurrencePayloadItem(
           logId: logId,
@@ -445,7 +473,7 @@ class ReminderIntelligence {
           timeStr: timeStr,
           slotLabel: slot,
           scheduledIso: scheduledTime.toIso8601String(),
-          alarmEnabled: med.alarmEnabled,
+          alarmEnabled: medAlarm,
           previousState: prev.state,
           previousSummary: prev.statusSentence,
         ),
@@ -462,38 +490,20 @@ class ReminderIntelligence {
       final med = medicines.first;
       final item = payloadItems.first;
       final medSlot = item.slotLabel;
-      final medLowerSlot = medSlot.toLowerCase();
-      final medGreeting = TimeSlotHelper.greetingForSlot(medSlot);
       final prev = findPreviousOccurrence(
         medicine: med,
         scheduledTime: scheduledTime,
         logs: logs,
       );
 
-      final String headline;
-      switch (prev.state) {
-        case PreviousDoseState.taken:
-          headline =
-              '$medGreeting You confirmed your ${prev.slotLabel.toLowerCase()} medicine. It\'s now time for your scheduled $medLowerSlot medicine.';
-        case PreviousDoseState.skipped:
-          headline =
-              'It\'s time for your scheduled $medLowerSlot medicine. Your ${prev.slotLabel.toLowerCase()} reminder was skipped.';
-        case PreviousDoseState.unconfirmed:
-          headline =
-              'It\'s time for your scheduled $medLowerSlot medicine. Your ${prev.slotLabel.toLowerCase()} reminder is still unconfirmed.';
-        case PreviousDoseState.none:
-          headline =
-              '$medGreeting It\'s time for your scheduled $medLowerSlot medicine.';
-      }
-
-      final medLine = (med.strength != null && med.strength!.isNotEmpty)
-          ? 'Medicine: ${med.name} (${med.strength})'
-          : 'Medicine: ${med.name}';
       final detailLines = <String>[
-        headline,
-        medLine,
+        "It's time for your scheduled medicine!",
+        if (prev.statusSentence != null) prev.statusSentence!,
+        'Medicine: ${med.name}',
+        if (med.strength != null && med.strength!.isNotEmpty)
+          'Strength: ${med.strength}',
+        'Schedule: $medSlot',
         'Time: $formattedTime',
-        'Dose: $medSlot',
         if (med.prescribedInstructions != null &&
             med.prescribedInstructions!.isNotEmpty)
           'Notes: ${med.prescribedInstructions}',
@@ -501,39 +511,47 @@ class ReminderIntelligence {
 
       return SlotNotificationContent(
         notificationId: TimeSlotHelper.slotNotificationId(dKey, timeStr),
+        alarmNotificationId: TimeSlotHelper.alarmNotificationId(dKey, timeStr),
         scheduledTime: scheduledTime,
         dateKey: dKey,
         timeStr: timeStr,
         slotLabel: medSlot,
-        title: 'MediCare – $medSlot Reminder',
-        compactBody: '${med.name} • $formattedTime ($medSlot)',
+        title: 'MediCare | MEDICINE REMINDER',
+        compactBody: '${med.name} • $medSlot ($formattedTime)',
         bigTextBody: detailLines.join('\n'),
         inboxLines: inboxLines,
         summaryText: '$medSlot • $formattedTime',
         alarmEnabled: anyAlarm,
+        snoozeMinutes: snoozeMinutes,
+        alarmSoundUri: alarmSoundUri,
+        vibrationEnabled: vibrationEnabled,
         items: payloadItems,
       );
     }
 
-    // Multiple medicines at the exact same scheduled time
     final namesList = medicines.map((m) => m.name).join(', ');
     final bigLines = <String>[
-      '$greeting It\'s time for your scheduled $lowerSlot medicines ($formattedTime):',
+      "It's time for your scheduled medicines!",
+      'Schedule: $primarySlot • $formattedTime',
       ...inboxLines,
     ];
 
     return SlotNotificationContent(
       notificationId: TimeSlotHelper.slotNotificationId(dKey, timeStr),
+      alarmNotificationId: TimeSlotHelper.alarmNotificationId(dKey, timeStr),
       scheduledTime: scheduledTime,
       dateKey: dKey,
       timeStr: timeStr,
       slotLabel: primarySlot,
-      title: 'MediCare – $primarySlot Reminder (${medicines.length} Medicines)',
+      title: 'MediCare | MEDICINE REMINDER (${medicines.length} Medicines)',
       compactBody: '$namesList • $formattedTime',
       bigTextBody: bigLines.join('\n'),
       inboxLines: inboxLines,
       summaryText: '$primarySlot • $formattedTime',
       alarmEnabled: anyAlarm,
+      snoozeMinutes: snoozeMinutes,
+      alarmSoundUri: alarmSoundUri,
+      vibrationEnabled: vibrationEnabled,
       items: payloadItems,
     );
   }

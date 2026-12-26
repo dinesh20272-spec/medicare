@@ -55,13 +55,19 @@ service cloud.firestore {
 
     function isValidUserProfile(data) {
       return hasRequiredFields(['uid', 'email', 'onboardingCompleted'])
-        && hasOnlyAllowedFields(['uid', 'email', 'displayName', 'language', 'timezone', 'notificationsEnabled', 'onboardingCompleted', 'themeMode', 'largeTextMode', 'createdAt', 'updatedAt'])
+        && hasOnlyAllowedFields(['uid', 'email', 'displayName', 'language', 'timezone', 'notificationsEnabled', 'optionalAlarmEnabled', 'alarmSoundId', 'alarmSoundTitle', 'alarmSoundUri', 'vibrationEnabled', 'snoozeDurationMinutes', 'onboardingCompleted', 'themeMode', 'largeTextMode', 'createdAt', 'updatedAt'])
         && data.uid is string && data.uid.size() <= 128
         && data.email is string && data.email.size() <= 320
         && data.get('displayName', '') is string && data.get('displayName', '').size() <= 120
         && data.get('language', 'English') is string && data.get('language', 'English').size() <= 40
         && data.get('timezone', 'UTC') is string && data.get('timezone', 'UTC').size() <= 80
         && data.get('notificationsEnabled', true) is bool
+        && data.get('optionalAlarmEnabled', false) is bool
+        && data.get('alarmSoundId', 'default_alarm') is string && data.get('alarmSoundId', 'default_alarm').size() <= 80
+        && data.get('alarmSoundTitle', 'Default System Alarm') is string && data.get('alarmSoundTitle', 'Default System Alarm').size() <= 120
+        && (data.get('alarmSoundUri', null) == null || (data.alarmSoundUri is string && data.alarmSoundUri.size() <= 500))
+        && data.get('vibrationEnabled', true) is bool
+        && data.get('snoozeDurationMinutes', 10) in [5, 10, 15, 30]
         && data.onboardingCompleted is bool
         && data.get('themeMode', 'system') in ['system', 'light', 'dark']
         && data.get('largeTextMode', false) is bool
@@ -112,10 +118,16 @@ service cloud.firestore {
     }
 
     function isValidSettings(data) {
-      return hasOnlyAllowedFields(['language', 'timezone', 'notificationsEnabled', 'themeMode', 'largeTextMode', 'updatedAt'])
+      return hasOnlyAllowedFields(['language', 'timezone', 'notificationsEnabled', 'optionalAlarmEnabled', 'alarmSoundId', 'alarmSoundTitle', 'alarmSoundUri', 'vibrationEnabled', 'snoozeDurationMinutes', 'themeMode', 'largeTextMode', 'updatedAt'])
         && data.get('language', 'English') is string && data.get('language', 'English').size() <= 40
         && data.get('timezone', 'UTC') is string && data.get('timezone', 'UTC').size() <= 80
         && data.get('notificationsEnabled', true) is bool
+        && data.get('optionalAlarmEnabled', false) is bool
+        && data.get('alarmSoundId', 'default_alarm') is string && data.get('alarmSoundId', 'default_alarm').size() <= 80
+        && data.get('alarmSoundTitle', 'Default System Alarm') is string && data.get('alarmSoundTitle', 'Default System Alarm').size() <= 120
+        && (data.get('alarmSoundUri', null) == null || (data.alarmSoundUri is string && data.alarmSoundUri.size() <= 500))
+        && data.get('vibrationEnabled', true) is bool
+        && data.get('snoozeDurationMinutes', 10) in [5, 10, 15, 30]
         && data.get('themeMode', 'system') in ['system', 'light', 'dark']
         && data.get('largeTextMode', false) is bool
         && isOptionalTimestamp(data, 'updatedAt');
