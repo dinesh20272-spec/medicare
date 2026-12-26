@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -6,6 +7,7 @@ import 'package:speech_to_text/speech_to_text.dart';
 import 'package:uuid/uuid.dart';
 import '../../../app/providers/app_providers.dart';
 import '../../../app/theme/app_theme.dart';
+import '../../../core/services/notification_service.dart';
 import '../../../core/services/reminder_intelligence.dart';
 import '../../../core/services/voice_service.dart';
 import '../domain/medicine.dart';
@@ -365,6 +367,23 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
         await ref.read(authRepositoryProvider).saveProfile(
               profile.copyWith(optionalAlarmEnabled: true),
             );
+      }
+
+      // Directly request permission (on Android) and reschedule notifications/alarms
+      // immediately so scheduling never depends on DashboardScreen being mounted.
+      if (!kIsWeb) {
+        await NotificationService.instance.requestPermission();
+        final currentMeds = List<Medicine>.from(
+          ref.read(medicinesProvider).value ?? const [],
+        );
+        currentMeds.removeWhere((m) => m.id == med.id);
+        currentMeds.add(med);
+        final logs = ref.read(reminderLogsProvider).value ?? const [];
+        await NotificationService.instance.syncForProfile(
+          medicines: currentMeds,
+          logs: logs,
+          profile: profile,
+        );
       }
 
       if (mounted) {

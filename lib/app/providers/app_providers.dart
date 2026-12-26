@@ -70,13 +70,10 @@ final todayRemindersProvider = Provider<List<TodayReminderItem>>((ref) {
   // Mandatory medicine notifications remain always enabled whenever active
   // schedules exist; optional alarm preferences customize alarm audio,
   // vibration, and snooze duration independently.
-  NotificationService.instance.rescheduleAll(
-    medicines,
+  NotificationService.instance.syncForProfile(
+    medicines: medicines,
     logs: logs,
-    allowOptionalAlarms: profile?.optionalAlarmEnabled ?? true,
-    snoozeMinutes: profile?.snoozeDurationMinutes ?? 10,
-    alarmSoundUri: profile?.alarmSoundUri,
-    vibrationEnabled: profile?.vibrationEnabled ?? true,
+    profile: profile,
   );
 
   final now = DateTime.now();

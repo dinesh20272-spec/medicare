@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import '../../../app/providers/app_providers.dart';
 import '../../../app/theme/app_theme.dart';
+import '../../../core/services/notification_service.dart';
 import '../../../core/widgets/medicare_ui.dart';
 import '../domain/medicine.dart';
 
@@ -271,6 +272,18 @@ class _MedicineListScreenState extends ConsumerState<MedicineListScreen> {
                                   await ref
                                       .read(medicineRepositoryProvider)
                                       .updateStatus(user.uid, med.id, next);
+                                  final updated = medicines
+                                      .map((m) => m.id == med.id
+                                          ? m.copyWith(status: next)
+                                          : m)
+                                      .toList();
+                                  await NotificationService.instance
+                                      .syncForProfile(
+                                    medicines: updated,
+                                    logs: ref.read(reminderLogsProvider).value ??
+                                        const [],
+                                    profile: ref.read(userProfileProvider).value,
+                                  );
                                 },
                                 onDelete: () async {
                                   if (user == null) return;
@@ -287,6 +300,18 @@ class _MedicineListScreenState extends ConsumerState<MedicineListScreen> {
                                     await ref
                                         .read(medicineRepositoryProvider)
                                         .deleteMedicine(user.uid, med.id);
+                                    final remaining = medicines
+                                        .where((m) => m.id != med.id)
+                                        .toList();
+                                    await NotificationService.instance
+                                        .syncForProfile(
+                                      medicines: remaining,
+                                      logs:
+                                          ref.read(reminderLogsProvider).value ??
+                                              const [],
+                                      profile:
+                                          ref.read(userProfileProvider).value,
+                                    );
                                   }
                                 },
                                 onViewHistory: () => context.go('/history'),

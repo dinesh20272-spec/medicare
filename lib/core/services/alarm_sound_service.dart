@@ -57,6 +57,16 @@ class AlarmSoundService {
     }
   }
 
+  Future<String?> getDefaultAlarmUri() async {
+    if (kIsWeb) return null;
+    try {
+      final uri = await _channel.invokeMethod<String>('getDefaultAlarmUri');
+      return (uri != null && uri.isNotEmpty) ? uri : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<void> previewSound(String? uri) async {
     if (kIsWeb) return;
     try {

@@ -9,6 +9,7 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:timezone/data/latest_all.dart' as tz;
 import 'package:timezone/timezone.dart' as tz;
+import '../../features/auth/domain/user_profile.dart';
 import '../../features/medicines/domain/medicine.dart';
 import '../../features/reminders/domain/reminder_log.dart';
 import '../../firebase_options.dart';
@@ -45,6 +46,7 @@ class NotificationService {
   final FlutterLocalNotificationsPlugin _plugin =
       FlutterLocalNotificationsPlugin();
   bool _initialized = false;
+  String? _defaultAlarmUri;
 
   final StreamController<SlotNotificationContent> _openAlertController =
       StreamController<SlotNotificationContent>.broadcast();
@@ -66,50 +68,75 @@ class NotificationService {
     return alert;
   }
 
-  Future<void> init() async {
-    if (_initialized) return;
-    tz.initializeTimeZones();
-    _configureLocalTimezone();
+  Future<void> init({String? preferredTimezone}) async {
+    if (!_initialized) {
+      tz.initializeTimeZones();
+      _configureLocalTimezone(preferredTimezone: preferredTimezone);
 
-    if (kIsWeb) {
-      _initialized = true;
-      return;
-    }
-
-    const androidSettings =
-        AndroidInitializationSettings('@mipmap/ic_launcher');
-    const initSettings = InitializationSettings(android: androidSettings);
-    await _plugin.initialize(
-      settings: initSettings,
-      onDidReceiveNotificationResponse: (details) {
-        unawaited(
-          handleNotificationResponse(details, fromBackgroundIsolate: false),
-        );
-      },
-      onDidReceiveBackgroundNotificationResponse:
-          mediCareBackgroundNotificationResponse,
-    );
-
-    final launchDetails = await _plugin.getNotificationAppLaunchDetails();
-    if ((launchDetails?.didNotificationLaunchApp ?? false) &&
-        launchDetails?.notificationResponse != null) {
-      final resp = launchDetails!.notificationResponse!;
-      if (resp.actionId == null ||
-          resp.actionId!.isEmpty ||
-          resp.actionId == 'view_details') {
-        final decoded = SlotNotificationContent.decodePayload(resp.payload);
-        if (decoded != null) {
-          _pendingLaunchAlert = decoded;
-        }
-      } else {
-        unawaited(handleNotificationResponse(resp, fromBackgroundIsolate: false));
+      if (kIsWeb) {
+        _initialized = true;
+        return;
       }
-    }
 
-    _initialized = true;
+      const androidSettings =
+          AndroidInitializationSettings('@mipmap/ic_launcher');
+      const initSettings = InitializationSettings(android: androidSettings);
+      await _plugin.initialize(
+        settings: initSettings,
+        onDidReceiveNotificationResponse: (details) {
+          unawaited(
+            handleNotificationResponse(details, fromBackgroundIsolate: false),
+          );
+        },
+        onDidReceiveBackgroundNotificationResponse:
+            mediCareBackgroundNotificationResponse,
+      );
+
+      final androidImpl = _plugin.resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin>();
+      await androidImpl?.createNotificationChannel(
+        const AndroidNotificationChannel(
+          _reminderChannelId,
+          'Medicine Reminders (Required)',
+          description: 'Compulsory scheduled medicine reminder notifications',
+          importance: Importance.max,
+          playSound: true,
+          enableVibration: true,
+        ),
+      );
+
+      _defaultAlarmUri = await AlarmSoundService.instance.getDefaultAlarmUri();
+
+      final launchDetails = await _plugin.getNotificationAppLaunchDetails();
+      if ((launchDetails?.didNotificationLaunchApp ?? false) &&
+          launchDetails?.notificationResponse != null) {
+        final resp = launchDetails!.notificationResponse!;
+        if (resp.actionId == null ||
+            resp.actionId!.isEmpty ||
+            resp.actionId == 'view_details') {
+          final decoded = SlotNotificationContent.decodePayload(resp.payload);
+          if (decoded != null) {
+            _pendingLaunchAlert = decoded;
+          }
+        } else {
+          unawaited(
+              handleNotificationResponse(resp, fromBackgroundIsolate: false));
+        }
+      }
+
+      _initialized = true;
+    } else if (preferredTimezone != null) {
+      _configureLocalTimezone(preferredTimezone: preferredTimezone);
+    }
   }
 
-  void _configureLocalTimezone() {
+  void _configureLocalTimezone({String? preferredTimezone}) {
+    if (preferredTimezone != null && preferredTimezone.isNotEmpty) {
+      try {
+        tz.setLocalLocation(tz.getLocation(preferredTimezone));
+        return;
+      } catch (_) {}
+    }
     try {
       final offsetMs = DateTime.now().timeZoneOffset.inMilliseconds;
       for (final loc in tz.timeZoneDatabase.locations.values) {
@@ -123,12 +150,13 @@ class NotificationService {
 
   Future<bool> requestPermission() async {
     if (kIsWeb) return false;
+    await init();
     final status = await Permission.notification.request();
     final androidImpl = _plugin.resolvePlatformSpecificImplementation<
         AndroidFlutterLocalNotificationsPlugin>();
     await androidImpl?.requestNotificationsPermission();
     await androidImpl?.requestExactAlarmsPermission();
-    return status.isGranted;
+    return status.isGranted || await Permission.notification.isGranted;
   }
 
   Future<bool> hasPermission() async {
@@ -153,6 +181,13 @@ class NotificationService {
       notificationsGranted: notifGranted,
       exactAlarmsGranted: exactGranted,
     );
+  }
+
+  Future<int> pendingNotificationCount() async {
+    if (kIsWeb) return 0;
+    await init();
+    final list = await _plugin.pendingNotificationRequests();
+    return list.length;
   }
 
   Future<void> handleNotificationResponse(
@@ -180,7 +215,6 @@ class NotificationService {
       return;
     }
 
-    // Body tap or 'view_details' opens the frosted-glass alert screen.
     if (!fromBackgroundIsolate) {
       _pendingLaunchAlert = content;
       _openAlertController.add(content);
@@ -278,7 +312,6 @@ class NotificationService {
     }
   }
 
-  /// Schedules a one-off snooze alert without modifying recurring schedules.
   Future<void> snoozeSlot(
     SlotNotificationContent content, {
     int? minutes,
@@ -291,9 +324,6 @@ class NotificationService {
         AndroidFlutterLocalNotificationsPlugin>();
     final canExact =
         await androidImpl?.canScheduleExactNotifications() ?? false;
-    final scheduleMode = canExact
-        ? AndroidScheduleMode.exactAllowWhileIdle
-        : AndroidScheduleMode.inexactAllowWhileIdle;
 
     final snoozeAt = DateTime.now().add(Duration(minutes: mins));
     final tzSnooze = tz.TZDateTime.from(snoozeAt, tz.local);
@@ -319,19 +349,33 @@ class NotificationService {
       items: content.items,
     );
 
-    await _plugin.zonedSchedule(
+    await _scheduleWithFallback(
       id: snoozeId,
       title: snoozedContent.title,
       body: snoozedContent.compactBody,
-      scheduledDate: tzSnooze,
+      tzDate: tzSnooze,
       payload: content.encodePayload(),
-      notificationDetails: _buildMandatoryNotificationDetails(snoozedContent),
-      androidScheduleMode: scheduleMode,
+      details: _buildMandatoryNotificationDetails(snoozedContent),
+      preferExact: canExact,
     );
   }
 
-  /// Schedules ALL mandatory medicine notifications plus separate optional
-  /// alarms (when enabled for a medicine and not globally disabled).
+  Future<void> syncForProfile({
+    required List<Medicine> medicines,
+    required List<ReminderLog> logs,
+    UserProfile? profile,
+  }) async {
+    await rescheduleAll(
+      medicines,
+      logs: logs,
+      allowOptionalAlarms: true, // Per-medicine Enable Alarm controls alarms
+      snoozeMinutes: profile?.snoozeDurationMinutes ?? 10,
+      alarmSoundUri: profile?.alarmSoundUri,
+      vibrationEnabled: profile?.vibrationEnabled ?? true,
+      preferredTimezone: profile?.timezone,
+    );
+  }
+
   Future<void> rescheduleAll(
     List<Medicine> medicines, {
     List<ReminderLog>? logs,
@@ -339,6 +383,7 @@ class NotificationService {
     int snoozeMinutes = 10,
     String? alarmSoundUri,
     bool vibrationEnabled = true,
+    String? preferredTimezone,
   }) async {
     _cachedMedicines = medicines;
     if (logs != null) _cachedLogs = logs;
@@ -348,11 +393,13 @@ class NotificationService {
     _cachedVibration = vibrationEnabled;
 
     if (kIsWeb) return;
-    await init();
+    await init(preferredTimezone: preferredTimezone);
 
-    // Cancel all recurring notification IDs (< 9,000,000) so edited/deleted
-    // medicines and disabled alarms are cleanly removed, while keeping active
-    // one-off snoozes (>= 9,000,000).
+    _defaultAlarmUri ??= await AlarmSoundService.instance.getDefaultAlarmUri();
+    final effectiveSoundUri = (alarmSoundUri != null && alarmSoundUri.isNotEmpty)
+        ? alarmSoundUri
+        : _defaultAlarmUri;
+
     final pending = await _plugin.pendingNotificationRequests();
     for (final req in pending) {
       if (req.id < 9000000) {
@@ -364,9 +411,6 @@ class NotificationService {
         AndroidFlutterLocalNotificationsPlugin>();
     final canExact =
         await androidImpl?.canScheduleExactNotifications() ?? false;
-    final scheduleMode = canExact
-        ? AndroidScheduleMode.exactAllowWhileIdle
-        : AndroidScheduleMode.inexactAllowWhileIdle;
 
     final upcoming = ReminderIntelligence.buildUpcomingNotifications(
       medicines: medicines,
@@ -375,35 +419,74 @@ class NotificationService {
       horizonDays: 7,
       allowOptionalAlarms: allowOptionalAlarms,
       snoozeMinutes: snoozeMinutes,
-      alarmSoundUri: alarmSoundUri,
+      alarmSoundUri: effectiveSoundUri,
       vibrationEnabled: vibrationEnabled,
     );
 
     for (final slotContent in upcoming) {
       final tzDate = tz.TZDateTime.from(slotContent.scheduledTime, tz.local);
 
-      // 1. MANDATORY MEDICINE NOTIFICATION (Always scheduled)
-      await _plugin.zonedSchedule(
+      // 1. MANDATORY MEDICINE NOTIFICATION
+      await _scheduleWithFallback(
         id: slotContent.notificationId,
         title: slotContent.title,
         body: slotContent.compactBody,
-        scheduledDate: tzDate,
+        tzDate: tzDate,
         payload: slotContent.encodePayload(),
-        notificationDetails: _buildMandatoryNotificationDetails(slotContent),
-        androidScheduleMode: scheduleMode,
+        details: _buildMandatoryNotificationDetails(slotContent),
+        preferExact: canExact,
       );
 
       // 2. OPTIONAL ALARM (Only when enabled on a medicine in this slot)
       if (slotContent.alarmEnabled) {
-        await _plugin.zonedSchedule(
+        await _scheduleWithFallback(
           id: slotContent.alarmNotificationId,
           title: 'MediCare Alarm • ${slotContent.slotLabel}',
           body: 'Alarm for ${slotContent.compactBody}',
-          scheduledDate: tzDate,
+          tzDate: tzDate,
           payload: slotContent.encodePayload(),
-          notificationDetails: _buildOptionalAlarmDetails(slotContent),
-          androidScheduleMode: scheduleMode,
+          details: _buildOptionalAlarmDetails(slotContent),
+          preferExact: canExact,
         );
+      }
+    }
+  }
+
+  Future<void> _scheduleWithFallback({
+    required int id,
+    required String title,
+    required String body,
+    required tz.TZDateTime tzDate,
+    required String payload,
+    required NotificationDetails details,
+    required bool preferExact,
+  }) async {
+    try {
+      await _plugin.zonedSchedule(
+        id: id,
+        title: title,
+        body: body,
+        scheduledDate: tzDate,
+        payload: payload,
+        notificationDetails: details,
+        androidScheduleMode: preferExact
+            ? AndroidScheduleMode.exactAllowWhileIdle
+            : AndroidScheduleMode.inexactAllowWhileIdle,
+      );
+    } catch (e) {
+      debugPrint('Exact schedule fallback for id=$id: $e');
+      try {
+        await _plugin.zonedSchedule(
+          id: id,
+          title: title,
+          body: body,
+          scheduledDate: tzDate,
+          payload: payload,
+          notificationDetails: details,
+          androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+        );
+      } catch (e2) {
+        debugPrint('Failed to schedule notification id=$id: $e2');
       }
     }
   }
@@ -515,7 +598,7 @@ class NotificationService {
             ? Int64List.fromList([0, 500, 350, 500])
             : null,
         fullScreenIntent: true,
-        additionalFlags: Int32List.fromList([4]), // FLAG_INSISTENT repeating alarm
+        additionalFlags: Int32List.fromList([4]),
         category: AndroidNotificationCategory.alarm,
         audioAttributesUsage: AudioAttributesUsage.alarm,
         actions: actions,

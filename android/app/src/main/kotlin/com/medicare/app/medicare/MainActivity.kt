@@ -29,6 +29,11 @@ class MainActivity : FlutterActivity() {
                     "listAlarmSounds" -> {
                         result.success(listAvailableAlarmSounds())
                     }
+                    "getDefaultAlarmUri" -> {
+                        val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+                            ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+                        result.success(uri?.toString() ?: "")
+                    }
                     "previewAlarmSound" -> {
                         val uriStr = call.argument<String>("uri")
                         playAlarmAudio(uriStr, looping = false, vibrate = false)
