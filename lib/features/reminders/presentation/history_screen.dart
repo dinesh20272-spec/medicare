@@ -238,11 +238,16 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                         separatorBuilder: (_, _) => const SizedBox(height: 10),
                         itemBuilder: (context, index) {
                           final log = filtered[index];
-                          final isDone = log.status == 'completed';
+                          final isDone = log.isTaken;
+                          final isMissed = log.status == 'missed';
                           final statusColor = isDone
                               ? AppTheme.successGreen
-                              : AppTheme.warningAmber;
-                          final statusLabel = isDone ? 'Taken' : 'Skipped';
+                              : (isMissed
+                                  ? AppTheme.dangerRed
+                                  : AppTheme.warningAmber);
+                          final statusLabel = isDone
+                              ? 'Taken'
+                              : (isMissed ? 'Missed' : 'Skipped');
 
                           return Center(
                             child: ConstrainedBox(
@@ -284,8 +289,7 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                                             ),
                                             const SizedBox(height: 2),
                                             Text(
-                                              DateFormat('MMM d, y • h:mm a')
-                                                  .format(log.scheduledTime),
+                                              '${log.resolvedSlotLabel} • ${DateFormat('MMM d, y • h:mm a').format(log.scheduledTime)}',
                                               style: Theme.of(context)
                                                   .textTheme
                                                   .bodySmall,

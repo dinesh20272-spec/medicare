@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import '../../../core/services/reminder_intelligence.dart';
 
 class Medicine {
   final String id;
@@ -12,6 +13,8 @@ class Medicine {
   final DateTime? endDate;
   final bool isOngoing;
   final List<String> reminderTimes; // e.g. ['08:00', '20:00']
+  final Map<String, String> timeSlotLabels; // e.g. {'08:00': 'Morning'}
+  final bool alarmEnabled;
   final String repeatFrequency; // 'daily', 'specific_days', 'every_other_day'
   final List<int> selectedDays; // 1=Mon .. 7=Sun
   final String status; // 'active', 'paused', 'completed'
@@ -31,6 +34,8 @@ class Medicine {
     this.endDate,
     this.isOngoing = true,
     required this.reminderTimes,
+    this.timeSlotLabels = const {},
+    this.alarmEnabled = false,
     this.repeatFrequency = 'daily',
     this.selectedDays = const [1, 2, 3, 4, 5, 6, 7],
     this.status = 'active',
@@ -38,6 +43,10 @@ class Medicine {
     this.createdAt,
     this.updatedAt,
   });
+
+  String slotForTime(String timeStr) {
+    return TimeSlotHelper.slotForTime(timeStr, overrides: timeSlotLabels);
+  }
 
   bool isScheduledOnDate(DateTime date) {
     final dayOnly = DateTime(date.year, date.month, date.day);
@@ -61,7 +70,9 @@ class Medicine {
   }
 
   String get scheduleSummary {
-    final times = reminderTimes.join(', ');
+    final times = reminderTimes
+        .map((t) => '${slotForTime(t)} (${TimeSlotHelper.format12Hour(t)})')
+        .join(', ');
     switch (repeatFrequency) {
       case 'specific_days':
         const names = {
@@ -74,16 +85,26 @@ class Medicine {
           7: 'Sun',
         };
         final days = selectedDays.map((d) => names[d] ?? '').join(', ');
-        return '$days at $times';
+        return '$days • $times';
       case 'every_other_day':
-        return 'Every other day at $times';
+        return 'Every other day • $times';
       case 'daily':
       default:
-        return 'Daily at $times';
+        return 'Daily • $times';
     }
   }
 
   factory Medicine.fromMap(Map<String, dynamic> map, String id) {
+    final rawSlots = map['timeSlotLabels'];
+    final slotMap = <String, String>{};
+    if (rawSlots is Map) {
+      for (final entry in rawSlots.entries) {
+        if (entry.key is String && entry.value is String) {
+          slotMap[entry.key as String] = entry.value as String;
+        }
+      }
+    }
+
     return Medicine(
       id: id,
       ownerId: (map['ownerId'] as String?) ?? '',
@@ -96,6 +117,8 @@ class Medicine {
       endDate: (map['endDate'] as Timestamp?)?.toDate(),
       isOngoing: (map['isOngoing'] as bool?) ?? true,
       reminderTimes: List<String>.from(map['reminderTimes'] ?? ['08:00']),
+      timeSlotLabels: slotMap,
+      alarmEnabled: (map['alarmEnabled'] as bool?) ?? false,
       repeatFrequency: (map['repeatFrequency'] as String?) ?? 'daily',
       selectedDays:
           List<int>.from(map['selectedDays'] ?? const [1, 2, 3, 4, 5, 6, 7]),
@@ -119,6 +142,8 @@ class Medicine {
       'endDate': endDate != null ? Timestamp.fromDate(endDate!) : null,
       'isOngoing': isOngoing,
       'reminderTimes': reminderTimes,
+      'timeSlotLabels': timeSlotLabels,
+      'alarmEnabled': alarmEnabled,
       'repeatFrequency': repeatFrequency,
       'selectedDays': selectedDays,
       'status': status,
@@ -138,6 +163,8 @@ class Medicine {
     DateTime? endDate,
     bool? isOngoing,
     List<String>? reminderTimes,
+    Map<String, String>? timeSlotLabels,
+    bool? alarmEnabled,
     String? repeatFrequency,
     List<int>? selectedDays,
     String? status,
@@ -155,6 +182,8 @@ class Medicine {
       endDate: endDate ?? this.endDate,
       isOngoing: isOngoing ?? this.isOngoing,
       reminderTimes: reminderTimes ?? this.reminderTimes,
+      timeSlotLabels: timeSlotLabels ?? this.timeSlotLabels,
+      alarmEnabled: alarmEnabled ?? this.alarmEnabled,
       repeatFrequency: repeatFrequency ?? this.repeatFrequency,
       selectedDays: selectedDays ?? this.selectedDays,
       status: status ?? this.status,

@@ -71,7 +71,7 @@ service cloud.firestore {
 
     function isValidMedicine(data) {
       return hasRequiredFields(['id', 'ownerId', 'name', 'startDate', 'isOngoing', 'reminderTimes', 'repeatFrequency', 'status'])
-        && hasOnlyAllowedFields(['id', 'ownerId', 'name', 'description', 'strength', 'notes', 'prescribedInstructions', 'startDate', 'endDate', 'isOngoing', 'reminderTimes', 'repeatFrequency', 'selectedDays', 'status', 'entryMethod', 'createdAt', 'updatedAt'])
+        && hasOnlyAllowedFields(['id', 'ownerId', 'name', 'description', 'strength', 'notes', 'prescribedInstructions', 'startDate', 'endDate', 'isOngoing', 'reminderTimes', 'timeSlotLabels', 'alarmEnabled', 'repeatFrequency', 'selectedDays', 'status', 'entryMethod', 'createdAt', 'updatedAt'])
         && data.id is string && data.id.size() <= 128
         && data.ownerId is string && data.ownerId.size() <= 128
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 150
@@ -83,6 +83,8 @@ service cloud.firestore {
         && (data.get('endDate', null) == null || data.endDate is timestamp)
         && data.isOngoing is bool
         && data.reminderTimes is list && data.reminderTimes.size() >= 1 && data.reminderTimes.size() <= 24
+        && (data.get('timeSlotLabels', null) == null || data.timeSlotLabels is map)
+        && data.get('alarmEnabled', false) is bool
         && data.repeatFrequency in ['daily', 'specific_days', 'every_other_day']
         && data.get('selectedDays', []) is list && data.get('selectedDays', []).size() <= 7
         && data.status in ['active', 'paused', 'completed']
@@ -93,7 +95,7 @@ service cloud.firestore {
 
     function isValidReminderLog(data) {
       return hasRequiredFields(['id', 'ownerId', 'medicineId', 'medicineName', 'scheduledDateKey', 'timeSlot', 'scheduledTime', 'status'])
-        && hasOnlyAllowedFields(['id', 'ownerId', 'medicineId', 'medicineName', 'medicineStrength', 'scheduledDateKey', 'timeSlot', 'scheduledTime', 'status', 'actionTime', 'notes', 'updatedAt'])
+        && hasOnlyAllowedFields(['id', 'ownerId', 'medicineId', 'medicineName', 'medicineStrength', 'scheduledDateKey', 'timeSlot', 'slotLabel', 'scheduledTime', 'status', 'actionTime', 'notes', 'updatedAt'])
         && data.id is string && data.id.size() <= 200
         && data.ownerId is string && data.ownerId.size() <= 128
         && data.medicineId is string && data.medicineId.size() <= 128
@@ -101,8 +103,9 @@ service cloud.firestore {
         && (data.get('medicineStrength', null) == null || (data.medicineStrength is string && data.medicineStrength.size() <= 100))
         && data.scheduledDateKey is string && data.scheduledDateKey.size() == 10
         && data.timeSlot is string && data.timeSlot.size() <= 10
+        && (data.get('slotLabel', null) == null || (data.slotLabel is string && data.slotLabel.size() <= 32))
         && data.scheduledTime is timestamp
-        && data.status in ['pending', 'completed', 'skipped']
+        && data.status in ['pending', 'completed', 'skipped', 'missed']
         && isOptionalTimestamp(data, 'actionTime')
         && (data.get('notes', null) == null || (data.notes is string && data.notes.size() <= 500))
         && isOptionalTimestamp(data, 'updatedAt');

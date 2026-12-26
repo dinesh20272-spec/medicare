@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 import '../../../app/providers/app_providers.dart';
 import '../../../app/theme/app_theme.dart';
 import '../../../core/constants/app_constants.dart';
+import '../../../core/services/reminder_intelligence.dart';
 import '../../../core/widgets/medicare_ui.dart';
 import '../../reminders/domain/reminder_log.dart';
 
@@ -24,41 +25,67 @@ class DashboardScreen extends ConsumerWidget {
     final user = ref.watch(authStateProvider).value;
     final todayItems = ref.watch(todayRemindersProvider);
     final medsAsync = ref.watch(medicinesProvider);
+    final logs = ref.watch(reminderLogsProvider).value ?? const [];
     final now = DateTime.now();
 
-    final pending = todayItems.where((i) => i.status == 'pending').toList();
-    final completed = todayItems.where((i) => i.status == 'completed').toList();
-    final missed = pending
-        .where((i) =>
-            i.scheduledTime.isBefore(now.subtract(const Duration(minutes: 30))))
-        .toList();
-    final upcoming = pending
-        .where((i) =>
-            !i.scheduledTime.isBefore(now.subtract(const Duration(minutes: 30))))
-        .toList();
+    final completed = todayItems.where((i) => i.isTaken).toList();
+    final missed = todayItems.where((i) => i.status == 'missed').toList();
+    final upcoming = todayItems.where((i) => i.status == 'pending').toList();
     final nextReminder = upcoming.isNotEmpty
         ? upcoming.first
-        : (pending.isNotEmpty ? pending.first : null);
+        : (missed.isNotEmpty ? missed.first : null);
 
-    final activeMedsCount = (medsAsync.value ?? const [])
+    final activeMeds = (medsAsync.value ?? const [])
         .where((m) => m.status == 'active')
-        .length;
+        .toList();
+    final activeMedsCount = activeMeds.length;
     final totalToday = todayItems.length;
     final progress = totalToday > 0 ? completed.length / totalToday : 0.0;
 
-    final morning =
-        todayItems.where((i) => i.scheduledTime.hour < 12).toList();
-    final afternoon = todayItems
-        .where((i) => i.scheduledTime.hour >= 12 && i.scheduledTime.hour < 17)
+    final morning = todayItems
+        .where((i) => i.resolvedSlotLabel == 'Morning')
         .toList();
-    final night =
-        todayItems.where((i) => i.scheduledTime.hour >= 17).toList();
+    final afternoon = todayItems
+        .where((i) => i.resolvedSlotLabel == 'Afternoon')
+        .toList();
+    final evening = todayItems
+        .where((i) => i.resolvedSlotLabel == 'Evening')
+        .toList();
+    final night = todayItems
+        .where((i) =>
+            i.resolvedSlotLabel != 'Morning' &&
+            i.resolvedSlotLabel != 'Afternoon' &&
+            i.resolvedSlotLabel != 'Evening')
+        .toList();
 
     final displayName = (profile?.displayName.isNotEmpty ?? false)
         ? profile!.displayName
         : (user?.displayName?.isNotEmpty ?? false)
             ? user!.displayName!
             : 'there';
+
+    void openSlotAlert(TodayReminderItem item) {
+      final sameSlotMeds = activeMeds
+          .where((m) =>
+              m.isScheduledOnDate(item.scheduledTime) &&
+              m.reminderTimes.contains(item.timeSlot))
+          .toList();
+      final content = ReminderIntelligence.buildSlotNotification(
+        scheduledTime: item.scheduledTime,
+        timeStr: item.timeSlot,
+        medicines: sameSlotMeds.isNotEmpty
+            ? sameSlotMeds
+            : [
+                // Fallback if filtered out while viewing
+                activeMeds.firstWhere(
+                  (m) => m.id == item.medicineId,
+                  orElse: () => activeMeds.first,
+                ),
+              ],
+        logs: logs,
+      );
+      context.push('/reminder-alert', extra: content);
+    }
 
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 40),
@@ -222,8 +249,7 @@ class DashboardScreen extends ConsumerWidget {
               if (nextReminder != null) ...[
                 _NextReminderCard(
                   item: nextReminder,
-                  onViewDetails: () =>
-                      _showReminderDetails(context, ref, nextReminder),
+                  onViewDetails: () => openSlotAlert(nextReminder),
                   onComplete: () =>
                       _markReminder(context, ref, nextReminder, 'completed'),
                   onSkip: () =>
@@ -334,7 +360,7 @@ class DashboardScreen extends ConsumerWidget {
                           title: 'Morning',
                           icon: Icons.wb_sunny_outlined,
                           items: morning,
-                          now: now,
+                          onTapItem: openSlotAlert,
                           onComplete: (item) =>
                               _markReminder(context, ref, item, 'completed'),
                           onSkip: (item) =>
@@ -345,7 +371,18 @@ class DashboardScreen extends ConsumerWidget {
                           title: 'Afternoon',
                           icon: Icons.light_mode_outlined,
                           items: afternoon,
-                          now: now,
+                          onTapItem: openSlotAlert,
+                          onComplete: (item) =>
+                              _markReminder(context, ref, item, 'completed'),
+                          onSkip: (item) =>
+                              _markReminder(context, ref, item, 'skipped'),
+                        ),
+                      if (evening.isNotEmpty)
+                        _ScheduleGroup(
+                          title: 'Evening',
+                          icon: Icons.wb_twilight_rounded,
+                          items: evening,
+                          onTapItem: openSlotAlert,
                           onComplete: (item) =>
                               _markReminder(context, ref, item, 'completed'),
                           onSkip: (item) =>
@@ -356,7 +393,7 @@ class DashboardScreen extends ConsumerWidget {
                           title: 'Night',
                           icon: Icons.nights_stay_outlined,
                           items: night,
-                          now: now,
+                          onTapItem: openSlotAlert,
                           onComplete: (item) =>
                               _markReminder(context, ref, item, 'completed'),
                           onSkip: (item) =>
@@ -388,90 +425,6 @@ class DashboardScreen extends ConsumerWidget {
               ),
             ],
           ),
-        ),
-      ),
-    );
-  }
-
-  void _showReminderDetails(
-    BuildContext context,
-    WidgetRef ref,
-    TodayReminderItem item,
-  ) {
-    showModalBottomSheet<void>(
-      context: context,
-      showDragHandle: true,
-      builder: (ctx) => Padding(
-        padding: const EdgeInsets.fromLTRB(24, 4, 24, 28),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                Container(
-                  width: 48,
-                  height: 48,
-                  decoration: BoxDecoration(
-                    color: AppTheme.primaryTeal.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  child: const Icon(Icons.medication_rounded,
-                      color: AppTheme.primaryTeal, size: 28),
-                ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        item.medicineName,
-                        style: Theme.of(ctx).textTheme.titleLarge,
-                      ),
-                      Text(
-                        'Scheduled at ${DateFormat.jm().format(item.scheduledTime)}',
-                        style: Theme.of(ctx).textTheme.bodyMedium,
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 16),
-            if (item.strength != null && item.strength!.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: Text('Strength: ${item.strength}'),
-              ),
-            if (item.instructions != null && item.instructions!.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: Text('Instructions: ${item.instructions}'),
-              ),
-            const SizedBox(height: 14),
-            Row(
-              children: [
-                Expanded(
-                  child: FilledButton.icon(
-                    onPressed: () {
-                      Navigator.pop(ctx);
-                      _markReminder(context, ref, item, 'completed');
-                    },
-                    icon: const Icon(Icons.check_rounded),
-                    label: const Text('Mark Taken'),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                OutlinedButton(
-                  onPressed: () {
-                    Navigator.pop(ctx);
-                    _markReminder(context, ref, item, 'skipped');
-                  },
-                  child: const Text('Skip'),
-                ),
-              ],
-            ),
-          ],
         ),
       ),
     );
@@ -540,15 +493,15 @@ class _NextReminderCard extends StatelessWidget {
                     color: AppTheme.primaryTeal.withValues(alpha: 0.12),
                     borderRadius: BorderRadius.circular(20),
                   ),
-                  child: const Row(
+                  child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(Icons.notifications_active_rounded,
+                      const Icon(Icons.notifications_active_rounded,
                           color: AppTheme.primaryTeal, size: 15),
-                      SizedBox(width: 5),
+                      const SizedBox(width: 5),
                       Text(
-                        'NEXT MEDICINE',
-                        style: TextStyle(
+                        '${item.resolvedSlotLabel.toUpperCase()} REMINDER',
+                        style: const TextStyle(
                           color: AppTheme.primaryTeal,
                           fontWeight: FontWeight.w800,
                           fontSize: 11,
@@ -600,6 +553,16 @@ class _NextReminderCard extends StatelessWidget {
                         Text(
                           item.strength!,
                           style: Theme.of(context).textTheme.bodyMedium,
+                        ),
+                      if (item.previousDoseSummary != null)
+                        Text(
+                          item.previousDoseSummary!,
+                          style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                                color: AppTheme.primaryTeal,
+                                fontWeight: FontWeight.w600,
+                              ),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
                         ),
                     ],
                   ),
@@ -688,7 +651,7 @@ class _ScheduleGroup extends StatelessWidget {
   final String title;
   final IconData icon;
   final List<TodayReminderItem> items;
-  final DateTime now;
+  final ValueChanged<TodayReminderItem> onTapItem;
   final ValueChanged<TodayReminderItem> onComplete;
   final ValueChanged<TodayReminderItem> onSkip;
 
@@ -696,7 +659,7 @@ class _ScheduleGroup extends StatelessWidget {
     required this.title,
     required this.icon,
     required this.items,
-    required this.now,
+    required this.onTapItem,
     required this.onComplete,
     required this.onSkip,
   });
@@ -729,9 +692,7 @@ class _ScheduleGroup extends StatelessWidget {
           for (final item in items) ...[
             _ReminderRowCard(
               item: item,
-              isMissed: item.status == 'pending' &&
-                  item.scheduledTime
-                      .isBefore(now.subtract(const Duration(minutes: 30))),
+              onTap: () => onTapItem(item),
               onComplete: () => onComplete(item),
               onSkip: () => onSkip(item),
             ),
@@ -745,103 +706,109 @@ class _ScheduleGroup extends StatelessWidget {
 
 class _ReminderRowCard extends StatelessWidget {
   final TodayReminderItem item;
-  final bool isMissed;
+  final VoidCallback onTap;
   final VoidCallback onComplete;
   final VoidCallback onSkip;
 
   const _ReminderRowCard({
     required this.item,
-    required this.isMissed,
+    required this.onTap,
     required this.onComplete,
     required this.onSkip,
   });
 
   @override
   Widget build(BuildContext context) {
-    final isDone = item.status == 'completed';
+    final isDone = item.isTaken;
     final isSkipped = item.status == 'skipped';
+    final isMissed = item.status == 'missed';
 
     return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Row(
-          children: [
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-              decoration: BoxDecoration(
-                color: (isMissed ? AppTheme.dangerRed : AppTheme.primaryTeal)
-                    .withValues(alpha: 0.1),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Text(
-                DateFormat.jm().format(item.scheduledTime),
-                style: TextStyle(
-                  color: isMissed ? AppTheme.dangerRed : AppTheme.primaryTeal,
-                  fontWeight: FontWeight.w700,
-                  fontSize: 12.5,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(18),
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Row(
+            children: [
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                decoration: BoxDecoration(
+                  color: (isMissed ? AppTheme.dangerRed : AppTheme.primaryTeal)
+                      .withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Text(
+                  DateFormat.jm().format(item.scheduledTime),
+                  style: TextStyle(
+                    color: isMissed ? AppTheme.dangerRed : AppTheme.primaryTeal,
+                    fontWeight: FontWeight.w700,
+                    fontSize: 12.5,
+                  ),
                 ),
               ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    item.medicineName,
-                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                          decoration: isDone
-                              ? TextDecoration.lineThrough
-                              : TextDecoration.none,
-                        ),
-                  ),
-                  if (item.strength != null && item.strength!.isNotEmpty)
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
                     Text(
-                      item.strength!,
-                      style: Theme.of(context).textTheme.bodySmall,
+                      item.medicineName,
+                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                            decoration: isDone
+                                ? TextDecoration.lineThrough
+                                : TextDecoration.none,
+                          ),
                     ),
-                  if (isMissed)
-                    const Text(
-                      'Missed',
-                      style: TextStyle(
-                        color: AppTheme.dangerRed,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
+                    if (item.strength != null && item.strength!.isNotEmpty)
+                      Text(
+                        item.strength!,
+                        style: Theme.of(context).textTheme.bodySmall,
                       ),
+                    if (isMissed)
+                      const Text(
+                        'Missed',
+                        style: TextStyle(
+                          color: AppTheme.dangerRed,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              if (isDone)
+                const Chip(
+                  avatar: Icon(Icons.check_circle,
+                      color: AppTheme.successGreen, size: 17),
+                  label: Text('Taken'),
+                )
+              else if (isSkipped)
+                const Chip(
+                  avatar: Icon(Icons.skip_next,
+                      color: AppTheme.warningAmber, size: 17),
+                  label: Text('Skipped'),
+                )
+              else
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    IconButton.filled(
+                      onPressed: onComplete,
+                      tooltip: 'Mark taken',
+                      icon: const Icon(Icons.check_rounded, size: 20),
                     ),
-                ],
-              ),
-            ),
-            if (isDone)
-              const Chip(
-                avatar: Icon(Icons.check_circle,
-                    color: AppTheme.successGreen, size: 17),
-                label: Text('Taken'),
-              )
-            else if (isSkipped)
-              const Chip(
-                avatar: Icon(Icons.skip_next,
-                    color: AppTheme.warningAmber, size: 17),
-                label: Text('Skipped'),
-              )
-            else
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  IconButton.filled(
-                    onPressed: onComplete,
-                    tooltip: 'Mark taken',
-                    icon: const Icon(Icons.check_rounded, size: 20),
-                  ),
-                  const SizedBox(width: 4),
-                  IconButton.outlined(
-                    onPressed: onSkip,
-                    tooltip: 'Skip reminder',
-                    icon: const Icon(Icons.close_rounded, size: 20),
-                  ),
-                ],
-              ),
-          ],
+                    const SizedBox(width: 4),
+                    IconButton.outlined(
+                      onPressed: onSkip,
+                      tooltip: 'Skip reminder',
+                      icon: const Icon(Icons.close_rounded, size: 20),
+                    ),
+                  ],
+                ),
+            ],
+          ),
         ),
       ),
     );

@@ -3,6 +3,8 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../core/services/notification_service.dart';
+import '../../core/services/reminder_intelligence.dart';
 import '../../firebase_options.dart';
 import '../../features/auth/data/auth_repository.dart';
 import '../../features/auth/domain/user_profile.dart';
@@ -63,11 +65,17 @@ final reminderLogsProvider = StreamProvider<List<ReminderLog>>((ref) {
 final todayRemindersProvider = Provider<List<TodayReminderItem>>((ref) {
   final medicines = ref.watch(medicinesProvider).value ?? const [];
   final logs = ref.watch(reminderLogsProvider).value ?? const [];
+  final profile = ref.watch(userProfileProvider).value;
+
+  // Keep scheduled local notifications aligned with both medicines and real
+  // dose confirmation logs whenever either updates.
+  if (profile == null || profile.notificationsEnabled) {
+    NotificationService.instance.rescheduleAll(medicines, logs: logs);
+  } else {
+    NotificationService.instance.cancelAll();
+  }
 
   final now = DateTime.now();
-  final dateKey =
-      '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
-
   final logById = {for (final l in logs) l.id: l};
   final items = <TodayReminderItem>[];
 
@@ -82,8 +90,25 @@ final todayRemindersProvider = Provider<List<TodayReminderItem>>((ref) {
       final minute = int.tryParse(parts[1]) ?? 0;
       final scheduledTime =
           DateTime(now.year, now.month, now.day, hour, minute);
-      final logId = '${med.id}_${dateKey}_${timeStr.replaceAll(':', '')}';
+      final logId = TimeSlotHelper.logId(med.id, now, timeStr);
       final existing = logById[logId];
+
+      final String resolvedStatus;
+      if (existing != null &&
+          (existing.isTaken || existing.status == 'skipped')) {
+        resolvedStatus = existing.status;
+      } else if (scheduledTime
+          .isBefore(now.subtract(const Duration(minutes: 30)))) {
+        resolvedStatus = 'missed';
+      } else {
+        resolvedStatus = existing?.status ?? 'pending';
+      }
+
+      final prev = ReminderIntelligence.findPreviousOccurrence(
+        medicine: med,
+        scheduledTime: scheduledTime,
+        logs: logs,
+      );
 
       items.add(TodayReminderItem(
         logId: logId,
@@ -92,8 +117,11 @@ final todayRemindersProvider = Provider<List<TodayReminderItem>>((ref) {
         strength: med.strength,
         instructions: med.prescribedInstructions,
         timeSlot: timeStr,
+        slotLabel: med.slotForTime(timeStr),
         scheduledTime: scheduledTime,
-        status: existing?.status ?? 'pending',
+        status: resolvedStatus,
+        alarmEnabled: med.alarmEnabled,
+        previousDoseSummary: prev.statusSentence,
       ));
     }
   }

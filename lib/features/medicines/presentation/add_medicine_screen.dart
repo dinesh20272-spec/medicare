@@ -6,6 +6,7 @@ import 'package:speech_to_text/speech_to_text.dart';
 import 'package:uuid/uuid.dart';
 import '../../../app/providers/app_providers.dart';
 import '../../../app/theme/app_theme.dart';
+import '../../../core/services/reminder_intelligence.dart';
 import '../../../core/services/voice_service.dart';
 import '../domain/medicine.dart';
 import '../domain/scanned_medicine_data.dart';
@@ -40,6 +41,8 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
   DateTime? _endDate;
   bool _isOngoing = true;
   List<String> _reminderTimes = ['08:00'];
+  Map<String, String> _timeSlotLabels = {'08:00': 'Morning'};
+  bool _alarmEnabled = false;
   String _repeatFrequency = 'daily';
   List<int> _selectedDays = [1, 2, 3, 4, 5, 6, 7];
   bool _saving = false;
@@ -79,6 +82,8 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
       _endDate = med.endDate;
       _isOngoing = med.isOngoing;
       _reminderTimes = List<String>.from(med.reminderTimes);
+      _timeSlotLabels = Map<String, String>.from(med.timeSlotLabels);
+      _alarmEnabled = med.alarmEnabled;
       _repeatFrequency = med.repeatFrequency;
       _selectedDays = List<int>.from(med.selectedDays);
       _entryMethod = med.entryMethod;
@@ -207,15 +212,51 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
       context: context,
       initialTime: const TimeOfDay(hour: 9, minute: 0),
     );
-    if (picked == null) return;
+    if (picked == null || !mounted) return;
     final formatted =
         '${picked.hour.toString().padLeft(2, '0')}:${picked.minute.toString().padLeft(2, '0')}';
-    if (!_reminderTimes.contains(formatted)) {
-      setState(() {
+    final inferredSlot = TimeSlotHelper.slotForTime(formatted);
+
+    final chosenSlot = await showDialog<String>(
+      context: context,
+      builder: (ctx) {
+        var slot = inferredSlot;
+        return StatefulBuilder(
+          builder: (ctx, setDialogState) => AlertDialog(
+            title: Text('Time Slot for ${TimeSlotHelper.format12Hour(formatted)}'),
+            content: DropdownButtonFormField<String>(
+              initialValue: slot,
+              decoration: const InputDecoration(labelText: 'Time Slot'),
+              items: TimeSlotHelper.standardSlots
+                  .map((s) => DropdownMenuItem(value: s, child: Text(s)))
+                  .toList(),
+              onChanged: (v) {
+                if (v != null) setDialogState(() => slot = v);
+              },
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(ctx, slot),
+                child: const Text('Add'),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+    if (chosenSlot == null) return;
+
+    setState(() {
+      if (!_reminderTimes.contains(formatted)) {
         _reminderTimes.add(formatted);
         _reminderTimes.sort();
-      });
-    }
+      }
+      _timeSlotLabels[formatted] = chosenSlot;
+    });
   }
 
   Future<void> _pickDate({required bool isStart}) async {
@@ -306,6 +347,8 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
         endDate: _isOngoing ? null : _endDate,
         isOngoing: _isOngoing,
         reminderTimes: _reminderTimes,
+        timeSlotLabels: _timeSlotLabels,
+        alarmEnabled: _alarmEnabled,
         repeatFrequency: _repeatFrequency,
         selectedDays: _selectedDays,
         status: existing?.status ?? 'active',
@@ -492,7 +535,7 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
                           ),
                           const SizedBox(height: 12),
                           Text(
-                            'Quick Schedule (Morning / Afternoon / Night)',
+                            'Daily Time Slots (Morning / Afternoon / Evening / Night)',
                             style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                                   fontWeight: FontWeight.w600,
                                 ),
@@ -503,23 +546,27 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
                             runSpacing: 6,
                             children: [
                               for (final slot in const {
-                                'Morning (08:00)': '08:00',
-                                'Afternoon (13:00)': '13:00',
-                                'Night (20:00)': '20:00',
+                                'Morning (8 AM)': ('08:00', 'Morning'),
+                                'Afternoon (1 PM)': ('13:00', 'Afternoon'),
+                                'Evening (6 PM)': ('18:00', 'Evening'),
+                                'Night (8 PM)': ('20:00', 'Night'),
                               }.entries)
                                 FilterChip(
                                   label: Text(slot.key),
-                                  selected: _reminderTimes.contains(slot.value),
+                                  selected: _reminderTimes.contains(slot.value.$1),
                                   onSelected: (sel) {
                                     setState(() {
+                                      final t = slot.value.$1;
+                                      final lbl = slot.value.$2;
                                       if (sel) {
-                                        if (!_reminderTimes
-                                            .contains(slot.value)) {
-                                          _reminderTimes.add(slot.value);
+                                        if (!_reminderTimes.contains(t)) {
+                                          _reminderTimes.add(t);
                                           _reminderTimes.sort();
                                         }
+                                        _timeSlotLabels[t] = lbl;
                                       } else if (_reminderTimes.length > 1) {
-                                        _reminderTimes.remove(slot.value);
+                                        _reminderTimes.remove(t);
+                                        _timeSlotLabels.remove(t);
                                       }
                                     });
                                   },
@@ -553,11 +600,20 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
                                 ),
                             ],
                           ),
-                          SwitchListTile(
+                          SwitchListTile.adaptive(
                             contentPadding: EdgeInsets.zero,
                             title: const Text('Ongoing schedule (no end date)'),
                             value: _isOngoing,
                             onChanged: (v) => setState(() => _isOngoing = v),
+                          ),
+                          SwitchListTile.adaptive(
+                            contentPadding: EdgeInsets.zero,
+                            title: const Text('Optional Alarm Alert'),
+                            subtitle: const Text(
+                              'Notifications remain active. Enable for louder alarm alerts.',
+                            ),
+                            value: _alarmEnabled,
+                            onChanged: (v) => setState(() => _alarmEnabled = v),
                           ),
                           const Divider(),
                           const SizedBox(height: 6),
@@ -565,7 +621,7 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
                               Text(
-                                'Reminder Times',
+                                'Scheduled Doses',
                                 style: Theme.of(context).textTheme.titleMedium,
                               ),
                               TextButton.icon(
@@ -579,11 +635,19 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
                             spacing: 8,
                             runSpacing: 8,
                             children: _reminderTimes.map((t) {
+                              final slot = TimeSlotHelper.slotForTime(
+                                t,
+                                overrides: _timeSlotLabels,
+                              );
                               return InputChip(
-                                label: Text(t),
+                                label: Text(
+                                  '$slot • ${TimeSlotHelper.format12Hour(t)}',
+                                ),
                                 onDeleted: _reminderTimes.length > 1
-                                    ? () => setState(
-                                        () => _reminderTimes.remove(t))
+                                    ? () => setState(() {
+                                          _reminderTimes.remove(t);
+                                          _timeSlotLabels.remove(t);
+                                        })
                                     : null,
                               );
                             }).toList(),

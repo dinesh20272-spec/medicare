@@ -1,6 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../../../core/errors/firestore_error_info.dart';
-import '../../../core/services/notification_service.dart';
+import '../../../core/services/reminder_intelligence.dart';
 import '../domain/medicine.dart';
 import '../../reminders/domain/reminder_log.dart';
 
@@ -22,7 +22,6 @@ class MedicineRepository {
       final list = snap.docs
           .map((doc) => Medicine.fromMap(doc.data(), doc.id))
           .toList();
-      NotificationService.instance.rescheduleAll(list);
       return list;
     }).handleError((Object error) {
       FirestoreErrorInfo.logIfPermissionError(
@@ -101,7 +100,7 @@ class MedicineRepository {
         .doc(uid)
         .collection('reminders')
         .orderBy('scheduledTime', descending: true)
-        .limit(100)
+        .limit(200)
         .snapshots()
         .map((snap) => snap.docs
             .map((doc) => ReminderLog.fromMap(doc.data(), doc.id))
@@ -118,13 +117,12 @@ class MedicineRepository {
   Future<void> logReminderAction({
     required String uid,
     required TodayReminderItem item,
-    required String status, // 'completed' or 'skipped'
+    required String status, // 'completed', 'skipped', 'missed', 'pending'
     String? notes,
   }) async {
     final path = 'users/$uid/reminders/${item.logId}';
     final now = DateTime.now();
-    final dateKey =
-        '${item.scheduledTime.year}-${item.scheduledTime.month.toString().padLeft(2, '0')}-${item.scheduledTime.day.toString().padLeft(2, '0')}';
+    final dateKey = TimeSlotHelper.dateKey(item.scheduledTime);
 
     final log = ReminderLog(
       id: item.logId,
@@ -134,9 +132,10 @@ class MedicineRepository {
       medicineStrength: item.strength,
       scheduledDateKey: dateKey,
       timeSlot: item.timeSlot,
+      slotLabel: item.resolvedSlotLabel,
       scheduledTime: item.scheduledTime,
       status: status,
-      actionTime: now,
+      actionTime: (status == 'completed' || status == 'skipped') ? now : null,
       notes: notes,
     );
 

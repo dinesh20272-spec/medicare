@@ -11,7 +11,9 @@ import '../../features/medicines/presentation/medicine_list_screen.dart';
 import '../../features/medicines/presentation/medicine_verification_screen.dart';
 import '../../features/medicines/presentation/scan_medicine_screen.dart';
 import '../../features/onboarding/presentation/onboarding_screen.dart';
+import '../../core/services/reminder_intelligence.dart';
 import '../../features/reminders/presentation/history_screen.dart';
+import '../../features/reminders/presentation/reminder_alert_screen.dart';
 import '../../features/settings/presentation/account_management_screen.dart';
 import '../../features/settings/presentation/profile_screen.dart';
 import '../../features/settings/presentation/settings_screen.dart';
@@ -79,6 +81,13 @@ final routerProvider = Provider<GoRouter>((ref) {
         builder: (context, state) {
           final med = state.extra as Medicine?;
           return AddMedicineScreen(existingMedicine: med);
+        },
+      ),
+      GoRoute(
+        path: '/reminder-alert',
+        builder: (context, state) {
+          final content = state.extra as SlotNotificationContent;
+          return ReminderAlertScreen(content: content);
         },
       ),
       ShellRoute(
